@@ -13,10 +13,10 @@ val googleWebClientId = providers.gradleProperty("googleWebClientId")
     .get()
 val appVersionName = providers.gradleProperty("appVersionName").orElse("1.0.0").get()
 val appVersionCode = providers.gradleProperty("appVersionCode").map { it.toInt() }.orElse(1).get()
-val releaseKeystorePath = providers.environmentVariable("RELEASE_KEYSTORE_PATH").orNull
-val releaseKeystorePassword = providers.environmentVariable("RELEASE_KEYSTORE_PASSWORD").orNull
-val releaseKeyAlias = providers.environmentVariable("RELEASE_KEY_ALIAS").orNull
-val releaseKeyPassword = providers.environmentVariable("RELEASE_KEY_PASSWORD").orNull
+val releaseKeystorePath = providers.environmentVariable("KEYSTORE_PATH").orNull
+val releaseKeystorePassword = providers.environmentVariable("KEYSTORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("KEY_PASSWORD").orNull
 val hasReleaseSigning = listOf(
     releaseKeystorePath,
     releaseKeystorePassword,
@@ -29,8 +29,8 @@ val releaseTaskRequested = gradle.startParameter.taskNames.any {
 
 if (releaseTaskRequested && !hasReleaseSigning) {
     throw GradleException(
-        "Release builds require RELEASE_KEYSTORE_PATH, RELEASE_KEYSTORE_PASSWORD, " +
-            "RELEASE_KEY_ALIAS, and RELEASE_KEY_PASSWORD. No debug-keystore fallback is allowed."
+        "Release builds require KEYSTORE_PATH, KEYSTORE_PASSWORD, " +
+            "KEY_ALIAS, and KEY_PASSWORD. No debug-keystore fallback is allowed."
     )
 }
 if (releaseTaskRequested && !File(releaseKeystorePath!!).isFile) {
