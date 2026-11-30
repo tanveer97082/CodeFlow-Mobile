@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="oled_black">#000000</color>
+    <color name="vscode_surface">#1E1E1E</color>
+    <color name="surface_panel">#141414</color>
+    <color name="surface_elevated">#1E1E1E</color>
+    <color name="surface_hover">#252526</color>
+    <color name="hairline_border">#2B2B2B</color>
+    <color name="text_primary">#FFFFFF</color>
+    <color name="text_secondary">#9D9D9D</color>
+    <color name="accent_primary">#007ACC</color>
+    <color name="accent_active">#007ACC</color>
+    <color name="accent_danger">#8E8E93</color>
+</resources>

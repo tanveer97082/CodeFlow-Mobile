@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CodeGecko</string>
+    <string name="keep_alive_channel_name">Codespaces WebSocket Keep-Alive</string>
+    <string name="keep_alive_notification_title">Codespace Session Active</string>
+    <string name="keep_alive_notification_body">Holding WakeLock and Wi-Fi lock to prevent terminal disconnects.</string>
+    <string name="action_stop_keep_alive">Stop</string>
+    <string name="drawer_title">Workspace &amp; Containers</string>
+    <string name="section_repo_picker">Repository &amp; Codespace Picker</string>
+    <string name="tab_my_repositories">My Repositories</string>
+    <string name="tab_my_codespaces">My Codespaces</string>
+    <string name="quick_open_hint">username/repo</string>
+    <string name="action_open_github_dev">github.dev</string>
+    <string name="action_open_codespace">Codespace</string>
+    <string name="section_ui_scale">Desktop VS Code Scale</string>
+    <string name="section_containers">Multi-ID Containers</string>
+    <string name="add_profile">Add Account Container</string>
+    <string name="pick_google_id">Sign in / Pick Google ID</string>
+    <string name="check_updates">Check GitHub Releases</string>
+    <string name="keep_alive_toggle">Keep WebSockets Alive</string>
+</resources>

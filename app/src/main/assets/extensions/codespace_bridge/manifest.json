@@ -1,0 +1,38 @@
+{
+  "manifest_version": 2,
+  "name": "CodeGecko Codespaces Bridge",
+  "version": "1.0.0",
+  "description": "Dispatches native toolbar KeyboardEvents, syncs Android clipboard, and optimizes VS Code layout for mobile screens.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "codespace-bridge@codegecko.app"
+    }
+  },
+  "permissions": [
+    "geckoViewAddons",
+    "nativeMessaging",
+    "nativeMessagingFromContent",
+    "clipboardRead",
+    "clipboardWrite",
+    "*://*.github.dev/*",
+    "*://*.github.com/*",
+    "*://*.vscode.dev/*",
+    "*://*.app.github.dev/*",
+    "*://accounts.google.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.github.dev/*",
+        "*://*.github.com/*",
+        "*://*.vscode.dev/*",
+        "*://*.app.github.dev/*",
+        "*://accounts.google.com/*"
+      ],
+      "css": ["styles.css"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ]
+}

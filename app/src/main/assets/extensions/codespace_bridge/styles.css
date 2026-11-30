@@ -1,0 +1,130 @@
+/* CodeGecko Desktop VS Code Mobile Optimization Layer
+ * Preserves authentic desktop Activity Bar, Folder Explorer, Split Editor panes, and Terminal.
+ */
+.monaco-workbench .part.titlebar {
+  height: 26px !important;
+  min-height: 26px !important;
+}
+
+.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab {
+  padding-left: 8px !important;
+  padding-right: 6px !important;
+  font-size: 12px !important;
+}
+
+.monaco-workbench .part.statusbar {
+  height: 20px !important;
+  font-size: 11px !important;
+}
+
+/* Keep Split Editor partitions clean on compact screens by trimming only the redundant minimap */
+.monaco-editor .minimap {
+  display: none !important;
+}
+
+/* Terminal Mode: temporarily expand integrated terminal cleanly */
+html.cg-mode-terminal .monaco-workbench .part.panel {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  z-index: 900 !important;
+  background: #000000 !important;
+}
+
+html.cg-mode-terminal .xterm-viewport {
+  background-color: #000000 !important;
+}
+
+/* Preserve VS Code's native sash behavior while expanding touch targets. */
+.monaco-workbench .monaco-sash.vertical {
+  width: 16px !important;
+  margin-left: -6px !important;
+  z-index: 20 !important;
+  touch-action: none !important;
+}
+
+.monaco-workbench .monaco-sash.horizontal {
+  height: 16px !important;
+  margin-top: -6px !important;
+  z-index: 20 !important;
+  touch-action: none !important;
+}
+
+.monaco-workbench .monaco-sash::after {
+  position: absolute !important;
+  content: "" !important;
+  display: block !important;
+  background: #2A2A2A !important;
+  transition: background-color 120ms ease !important;
+  pointer-events: none !important;
+}
+
+.monaco-workbench .monaco-sash.vertical::after {
+  top: 0 !important;
+  bottom: 0 !important;
+  left: 50% !important;
+  width: 1px !important;
+  transform: translateX(-50%) !important;
+}
+
+.monaco-workbench .monaco-sash.horizontal::after {
+  left: 0 !important;
+  right: 0 !important;
+  top: 50% !important;
+  height: 1px !important;
+  transform: translateY(-50%) !important;
+}
+
+.monaco-workbench .monaco-sash:hover::after,
+.monaco-workbench .monaco-sash.active::after {
+  background: #007ACC !important;
+}
+
+.cg-pane-maximize {
+  width: 24px !important;
+  height: 24px !important;
+  margin-left: auto !important;
+  border: 0 !important;
+  border-radius: 3px !important;
+  background: transparent !important;
+  color: #8E8E93 !important;
+  font: 16px/24px monospace !important;
+  text-align: center !important;
+  cursor: pointer !important;
+}
+
+.cg-pane-maximize:hover {
+  background: #1E1E1E !important;
+  color: #FFFFFF !important;
+}
+
+html.cg-max-sidebar .monaco-workbench .part.sidebar,
+html.cg-max-panel .monaco-workbench .part.panel,
+html.cg-max-editor .monaco-workbench .part.editor {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 950 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  background: #000000 !important;
+}
+
+.monaco-workbench .chat-input-container textarea,
+.monaco-workbench .chat-input textarea {
+  font-size: 14px !important;
+  min-height: 48px !important;
+}
+
+.monaco-workbench .chat-viewpane,
+.monaco-workbench .chat-widget {
+  background: #0A0A0A !important;
+  border-color: #2A2A2A !important;
+}
+
+.monaco-workbench .chat-progress,
+.monaco-workbench .chat-tool-call,
+.monaco-workbench .chat-thinking {
+  border-color: #2A2A2A !important;
+  background: #141414 !important;
+}
