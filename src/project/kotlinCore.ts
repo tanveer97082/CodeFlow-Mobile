@@ -13,7 +13,6 @@ export function buildKotlinCoreFiles(config: ProjectConfig): ProjectFile[] {
       content: `package ${config.packageName}
 
 import android.Manifest
-import android.app.Activity
 import android.content.Intent
 import android.content.Context
 import android.content.pm.PackageManager
@@ -57,7 +56,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var jsInjector: JsInjector
     private lateinit var updateManager: UpdateManager
 
-    private var currentViewMode: JsInjector.ViewMode = JsInjector.ViewMode.CODE
+    private var topChromeVisible: Boolean = true
+    private var currentUiScalePercent: Int = 80
     private var pendingFileCallback: ((List<Uri>) -> Unit)? = null
     private var pendingIntentResultCallback: ((Int, Intent?) -> Unit)? = null
     private var updateDialog: AlertDialog? = null
@@ -90,7 +90,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        enableImmersiveFullscreen()
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -99,10 +99,13 @@ class MainActivity : AppCompatActivity() {
         credentialAuthManager = CredentialAuthManager(applicationContext)
         jsInjector = JsInjector(applicationContext)
         updateManager = UpdateManager(applicationContext)
+        currentUiScalePercent = profileManager.getSavedUiScalePercent()
+
         geckoManager = GeckoManager(
             activity = this,
             geckoView = binding.geckoView,
             jsInjector = jsInjector,
+            initialUiScalePercent = currentUiScalePercent,
             callbacks = object : GeckoManager.Callbacks {
                 override fun onLocationChanged(url: String) {
                     runOnUiThread {
@@ -127,7 +130,8 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onFullScreenChanged(fullScreen: Boolean) {
                     runOnUiThread {
-                        applyViewMode(if (fullScreen) JsInjector.ViewMode.FULLSCREEN else JsInjector.ViewMode.CODE)
+                        setTopChromeVisible(!fullScreen)
+                        enableImmersiveFullscreen()
                     }
                 }
 
@@ -166,12 +170,38 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            enableImmersiveFullscreen()
+        }
+    }
+
+    /**
+     * Enforces true edge-to-edge Immersive Sticky Fullscreen Mode:
+     * hides status bar (time, battery, network) and navigation bar, and extends into display cutouts
+     * on pure black with BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE.
+     */
+    private fun enableImmersiveFullscreen() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val lp = window.attributes
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            window.attributes = lp
+        }
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+    }
+
+    /**
+     * Pads only for the Android soft keyboard (IME) so CodingToolbarView rides cleanly above
+     * the keyboard while top/bottom system bar areas stay zero-padding edge-to-edge black.
+     */
     private fun setupWindowInsetsForIme() {
         ViewCompat.setOnApplyWindowInsetsListener(binding.rootContent) { view, insets ->
-            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            val bottomPadding = maxOf(systemBars.bottom, ime.bottom)
-            view.setPadding(systemBars.left, systemBars.top, systemBars.right, bottomPadding)
+            view.setPadding(0, 0, 0, ime.bottom)
             insets
         }
     }
@@ -185,12 +215,15 @@ class MainActivity : AppCompatActivity() {
             geckoManager.closeTopPopup()
         }
 
+        binding.btnViewMode.text = "\${currentUiScalePercent}%"
         binding.btnViewMode.setOnClickListener {
-            cycleViewMode()
+            val presets = listOf(65, 75, 80, 90, 100)
+            val next = presets.firstOrNull { it > currentUiScalePercent } ?: presets.first()
+            applyUiScale(next)
         }
 
         binding.btnExitFullscreen.setOnClickListener {
-            applyViewMode(JsInjector.ViewMode.CODE)
+            setTopChromeVisible(true)
         }
 
         binding.btnReload.setOnClickListener {
@@ -342,7 +375,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupDrawerControls() {
-        binding.drawerProfiles.tvAppVersion.text =
+        val drawer = binding.drawerProfiles
+        drawer.tvAppVersion.text =
             "v\${BuildConfig.VERSION_NAME} · \${BuildConfig.GITHUB_OWNER}/\${BuildConfig.GITHUB_REPO}"
 
         binding.drawerProfiles.headerRepoPicker.setOnClickListener {
@@ -382,11 +416,12 @@ class MainActivity : AppCompatActivity() {
             launchGoogleIdPicker()
         }
 
-        binding.drawerProfiles.btnAddProfile.setOnClickListener {
+        drawer.btnAddProfile.setOnClickListener {
             showAddProfileDialog()
         }
 
-        binding.drawerProfiles.switchKeepAlive.setOnCheckedChangeListener { buttonView, isChecked ->
+        // 4. Keep-Alive WakeLock & GitHub Releases Auto-Update
+        drawer.switchKeepAlive.setOnCheckedChangeListener { buttonView, isChecked ->
             if (!buttonView.isPressed) return@setOnCheckedChangeListener
             if (isChecked) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -402,12 +437,130 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        binding.drawerProfiles.btnCheckUpdates.setOnClickListener {
+        drawer.btnCheckUpdates.setOnClickListener {
             binding.drawerLayout.closeDrawer(GravityCompat.START)
             lifecycleScope.launch {
                 updateManager.checkForUpdates(silent = false)
             }
         }
+    }
+
+    private fun launchQuickOpenRepo(asCodespace: Boolean) {
+        val raw = binding.drawerProfiles.etQuickRepo.text.toString().trim()
+        val normalizedSlug = normalizeRepoSlug(raw)
+        if (normalizedSlug == null) {
+            Toast.makeText(this, "Enter repository as username/repo", Toast.LENGTH_SHORT).show()
+            return
+        }
+        profileManager.recordRecentRepo(normalizedSlug)
+        renderRecentRepos()
+        val targetUrl = if (asCodespace) {
+            "https://github.com/codespaces/new?repo=\$normalizedSlug"
+        } else {
+            "https://github.dev/\$normalizedSlug"
+        }
+        binding.drawerProfiles.etQuickRepo.text?.clear()
+        openUrlInActiveContainer(targetUrl)
+    }
+
+    private fun normalizeRepoSlug(rawInput: String): String? {
+        val cleaned = rawInput
+            .trim()
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .removePrefix("github.com/")
+            .removePrefix("github.dev/")
+            .trim('/')
+            .removeSuffix(".git")
+        val segments = cleaned.split("/").filter { it.isNotBlank() }
+        if (segments.size < 2) return null
+        return "\${segments[0]}/\${segments[1]}"
+    }
+
+    private fun openUrlInActiveContainer(url: String) {
+        geckoManager.loadUrlInActiveSession(url)
+        binding.drawerLayout.closeDrawer(GravityCompat.START)
+    }
+
+    private fun renderRecentRepos() {
+        val container = binding.drawerProfiles.containerRecentRepos
+        container.removeAllViews()
+        val recent = profileManager.getRecentRepos()
+        if (recent.isEmpty()) return
+
+        recent.forEach { slug ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(6, 6, 4, 6)
+                setBackgroundColor(ContextCompat.getColor(context, R.color.oled_black))
+            }
+
+            val label = TextView(this).apply {
+                text = slug
+                typeface = android.graphics.Typeface.MONOSPACE
+                textSize = 11f
+                setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener {
+                    openUrlInActiveContainer("https://github.dev/\$slug")
+                }
+            }
+
+            val btnDev = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+                text = "dev"
+                textSize = 10f
+                setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+                minWidth = 0
+                minimumWidth = 0
+                setPadding(10, 0, 10, 0)
+                setOnClickListener { openUrlInActiveContainer("https://github.dev/\$slug") }
+            }
+
+            val btnCs = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+                text = "CS"
+                textSize = 10f
+                setTextColor(ContextCompat.getColor(context, R.color.accent_alert))
+                minWidth = 0
+                minimumWidth = 0
+                setPadding(10, 0, 10, 0)
+                setOnClickListener { openUrlInActiveContainer("https://github.com/codespaces/new?repo=\$slug") }
+            }
+
+            row.addView(label)
+            row.addView(btnDev)
+            row.addView(btnCs)
+
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = 4
+            }
+            container.addView(row, lp)
+        }
+    }
+
+    private fun applyUiScale(scalePercent: Int) {
+        val clamped = scalePercent.coerceIn(65, 100)
+        currentUiScalePercent = clamped
+        profileManager.saveUiScalePercent(clamped)
+        binding.btnViewMode.text = "\${clamped}%"
+        binding.drawerProfiles.tvUiScaleValue.text = "\${clamped}%"
+        if (binding.drawerProfiles.sliderUiScale.value.toInt() != clamped) {
+            binding.drawerProfiles.sliderUiScale.value = clamped.toFloat()
+        }
+        geckoManager.setUiScale(clamped)
+    }
+
+    private fun setTopChromeVisible(visible: Boolean) {
+        topChromeVisible = visible
+        binding.topBar.isVisible = visible
+        binding.topBarDivider.isVisible = visible
+        binding.btnExitFullscreen.isVisible = !visible
+        enableImmersiveFullscreen()
     }
 
     private fun setupBackNavigation() {
@@ -419,9 +572,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     geckoManager.closeTopPopup() -> Unit
                     geckoManager.goBackIfPossible() -> Unit
-                    currentViewMode == JsInjector.ViewMode.FULLSCREEN -> {
-                        applyViewMode(JsInjector.ViewMode.CODE)
-                    }
+                    !topChromeVisible -> setTopChromeVisible(true)
                     else -> {
                         isEnabled = false
                         onBackPressedDispatcher.onBackPressed()
@@ -437,6 +588,8 @@ class MainActivity : AppCompatActivity() {
             profileManager.state.collectLatest { state ->
                 val active = state.activeProfile
                 binding.btnProfileMenu.text = active.name
+                binding.drawerProfiles.tvActiveContainerBadge.text =
+                    "contextId: \${active.contextId}"
                 geckoManager.activateProfile(active)
                 geckoManager.activeSession?.let { session ->
                     jsInjector.setWorkspaceContextId(session, active.contextId)
@@ -469,7 +622,7 @@ class MainActivity : AppCompatActivity() {
                 setBackgroundColor(
                     ContextCompat.getColor(
                         context,
-                        if (profile.id == activeId) R.color.surface_elevated else R.color.surface_panel
+                        if (profile.id == activeId) R.color.vscode_surface else R.color.surface_panel
                     )
                 )
             }
@@ -632,35 +785,6 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun cycleViewMode() {
-        val next = when (currentViewMode) {
-            JsInjector.ViewMode.CODE -> JsInjector.ViewMode.TERMINAL
-            JsInjector.ViewMode.TERMINAL -> JsInjector.ViewMode.FULLSCREEN
-            JsInjector.ViewMode.FULLSCREEN -> JsInjector.ViewMode.CODE
-        }
-        applyViewMode(next)
-    }
-
-    private fun applyViewMode(mode: JsInjector.ViewMode) {
-        currentViewMode = mode
-        binding.btnViewMode.text = mode.label
-        val isFullscreen = mode == JsInjector.ViewMode.FULLSCREEN
-        binding.topBar.isVisible = !isFullscreen
-        binding.btnExitFullscreen.isVisible = isFullscreen
-
-        val controller = WindowInsetsControllerCompat(window, window.decorView)
-        if (isFullscreen) {
-            controller.hide(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars())
-            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        } else {
-            controller.show(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars())
-        }
-
-        geckoManager.activeSession?.let { session ->
-            jsInjector.setViewMode(session, mode)
-        }
-    }
-
     private fun handleUpdateState(state: UpdateManager.UpdateState) {
         when (state) {
             is UpdateManager.UpdateState.Available -> showUpdateDialog(state.release)
@@ -736,7 +860,7 @@ class MainActivity : AppCompatActivity() {
       name: 'GeckoManager.kt',
       language: 'kotlin',
       category: 'kotlin',
-      summary: 'Manages singleton GeckoRuntime with WebAuthn/Passkey ActivityDelegate, contextId-isolated GeckoSessions, Android AutofillManager bridge, and clean Desktop UA for Google OAuth.',
+      summary: 'Manages singleton GeckoRuntime with Desktop UA + Desktop Viewport, 65%-100% UI Scale, contextId-isolated GeckoSessions, same-container repo navigation, Android AutofillManager bridge, WebAuthn Passkeys, and clean Google OAuth UA.',
       content: `package ${config.packageName}
 
 import android.app.Activity
@@ -767,6 +891,7 @@ class GeckoManager(
     private val activity: Activity,
     private val geckoView: GeckoView,
     private val jsInjector: JsInjector,
+    initialUiScalePercent: Int = 80,
     private val callbacks: Callbacks
 ) {
     interface Callbacks {
@@ -782,7 +907,7 @@ class GeckoManager(
     }
 
     companion object {
-        // Clean standard Desktop Firefox UA accepted by GitHub Codespaces, Copilot, and Google OAuth
+        // Standard Desktop Firefox UA so GitHub Codespaces & github.dev render full desktop VS Code
         private const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (X11; Linux x86_64; rv:136.0) Gecko/20100101 Firefox/136.0"
 
@@ -812,7 +937,7 @@ class GeckoManager(
 
     val runtime: GeckoRuntime = obtainRuntime(activity).also { rt ->
         // Wire GeckoRuntime.ActivityDelegate so WebAuthn / Passkeys (FIDO2 via Google Play Services)
-        // can launch Android's native biometric / passkey IntentSender dialog cleanly.
+        // launch Android's native biometric / passkey IntentSender cleanly.
         rt.activityDelegate = GeckoRuntime.ActivityDelegate { pendingIntent: PendingIntent ->
             val result = GeckoResult<Intent>()
             activity.runOnUiThread {
@@ -836,6 +961,11 @@ class GeckoManager(
     private val popupStack = ArrayDeque<GeckoSession>()
     private var activeProfileId: String? = null
     private var canGoBack: Boolean = false
+    private var currentUiScalePercent: Int = initialUiScalePercent.coerceIn(65, 100)
+
+    init {
+        runtime.settings.fontSizeFactor = currentUiScalePercent / 100f
+    }
 
     val activeSession: GeckoSession?
         get() = popupStack.lastOrNull() ?: activeProfileId?.let { profileSessions[it] }
@@ -857,6 +987,34 @@ class GeckoManager(
         }
 
         attachSessionToView(session)
+        jsInjector.setUiScale(session, currentUiScalePercent)
+    }
+
+    /**
+     * Navigates directly to a GitHub Repository, github.dev workspace, or Codespaces URL
+     * inside the currently active isolated contextId container without losing cookies or login.
+     */
+    fun loadUrlInActiveSession(url: String) {
+        clearPopups()
+        val session = activeProfileId?.let { profileSessions[it] } ?: return
+        attachSessionToView(session)
+        session.loadUri(url)
+    }
+
+    /**
+     * Applies a pinch-free Desktop VS Code UI scale (65% - 100%) across GeckoRuntime and the
+     * injected bridge so Activity Bar, Folder Explorer, Split Editor panes, and Terminal fit cleanly.
+     */
+    fun setUiScale(scalePercent: Int) {
+        val clamped = scalePercent.coerceIn(65, 100)
+        currentUiScalePercent = clamped
+        runtime.settings.fontSizeFactor = clamped / 100f
+        profileSessions.values.forEach { session ->
+            jsInjector.setUiScale(session, clamped)
+        }
+        activeSession?.let { session ->
+            jsInjector.setUiScale(session, clamped)
+        }
     }
 
     fun destroyProfileContainer(profile: GitHubProfile) {
@@ -916,12 +1074,14 @@ class GeckoManager(
         contextId: String,
         useGoogleOAuthUa: Boolean = false
     ): GeckoSession {
+        // Explicitly enable Desktop User-Agent and Desktop Viewport so real desktop VS Code Web
+        // & GitHub Codespaces load Activity Bar, Folder Explorer, Split Editor panes, and Terminal.
         val settings = GeckoSessionSettings.Builder()
             .usePrivateMode(false)
             .contextId(contextId)
             .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_DESKTOP)
-            .userAgentOverride(if (useGoogleOAuthUa) GOOGLE_OAUTH_DESKTOP_UA else DESKTOP_USER_AGENT)
             .viewportMode(GeckoSessionSettings.VIEWPORT_MODE_DESKTOP)
+            .userAgentOverride(if (useGoogleOAuthUa) GOOGLE_OAUTH_DESKTOP_UA else DESKTOP_USER_AGENT)
             .suspendMediaWhenInactive(false)
             .allowJavascript(true)
             .build()
@@ -935,6 +1095,12 @@ class GeckoManager(
                 override fun onProgressChange(session: GeckoSession, progress: Int) {
                     if (session === activeSession) {
                         callbacks.onProgressChanged(progress)
+                    }
+                }
+
+                override fun onPageStop(session: GeckoSession, success: Boolean) {
+                    if (success) {
+                        jsInjector.setUiScale(session, currentUiScalePercent)
                     }
                 }
             }
@@ -1218,7 +1384,7 @@ class GeckoManager(
       name: 'ProfileManager.kt',
       language: 'kotlin',
       category: 'kotlin',
-      summary: 'Persistent Multi-ID profile store exposing StateFlow for creating, switching, renaming, and deleting isolated GeckoView contextId containers.',
+      summary: 'Persistent Multi-ID profile store, Desktop VS Code UI scale preference (65%-100%), and recent Quick Open repositories.',
       content: `package ${config.packageName}
 
 import android.content.Context
@@ -1252,11 +1418,45 @@ class ProfileManager(context: Context) {
         private const val PREFS_NAME = "codegecko_profiles_v1"
         private const val KEY_PROFILES_JSON = "profiles_json"
         private const val KEY_ACTIVE_ID = "active_profile_id"
+        private const val KEY_UI_SCALE_PERCENT = "ui_scale_percent"
+        private const val KEY_RECENT_REPOS_JSON = "recent_repos_json"
+        private const val DEFAULT_UI_SCALE_PERCENT = 80
     }
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val _state = MutableStateFlow(loadInitialState())
     val state: StateFlow<ProfileState> = _state.asStateFlow()
+
+    fun getSavedUiScalePercent(): Int {
+        return prefs.getInt(KEY_UI_SCALE_PERCENT, DEFAULT_UI_SCALE_PERCENT).coerceIn(65, 100)
+    }
+
+    fun saveUiScalePercent(scalePercent: Int) {
+        prefs.edit().putInt(KEY_UI_SCALE_PERCENT, scalePercent.coerceIn(65, 100)).apply()
+    }
+
+    fun getRecentRepos(): List<String> {
+        val raw = prefs.getString(KEY_RECENT_REPOS_JSON, null) ?: return emptyList()
+        val list = mutableListOf<String>()
+        runCatching {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val slug = arr.optString(i, "").trim()
+                if (slug.isNotEmpty()) list.add(slug)
+            }
+        }
+        return list
+    }
+
+    fun recordRecentRepo(repoSlug: String) {
+        val clean = repoSlug.trim()
+        if (clean.isEmpty()) return
+        val updated = (listOf(clean) + getRecentRepos().filterNot { it.equals(clean, ignoreCase = true) })
+            .take(5)
+        val arr = JSONArray()
+        updated.forEach { arr.put(it) }
+        prefs.edit().putString(KEY_RECENT_REPOS_JSON, arr.toString()).apply()
+    }
 
     fun addProfile(
         name: String,

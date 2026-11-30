@@ -119,6 +119,7 @@ import android.content.Context
 import android.app.AlertDialog
 import android.graphics.Typeface
 import android.util.AttributeSet
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -636,6 +637,14 @@ class JsInjector(private val context: Context) {
                         }
                     })
 
+                    // Always sync active desktop UI scale on port connect
+                    port.postMessage(
+                        JSONObject().apply {
+                            put("type", "SET_UI_SCALE")
+                            put("scalePercent", currentUiScalePercent)
+                        }
+                    )
+
                     // Flush queued commands dispatched before port handshake completed
                     pendingMessages.remove(session)?.forEach { queued ->
                         port.postMessage(queued)
@@ -661,6 +670,16 @@ class JsInjector(private val context: Context) {
             put("altKey", payload.altKey)
             put("shiftKey", payload.shiftKey)
             put("metaKey", payload.metaKey)
+        }
+        postToSession(session, message)
+    }
+
+    fun setUiScale(session: GeckoSession, scalePercent: Int) {
+        val clamped = scalePercent.coerceIn(65, 100)
+        currentUiScalePercent = clamped
+        val message = JSONObject().apply {
+            put("type", "SET_UI_SCALE")
+            put("scalePercent", clamped)
         }
         postToSession(session, message)
     }

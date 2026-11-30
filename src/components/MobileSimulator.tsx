@@ -2,8 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardPaste,
+  Columns2,
   Download,
+  FileCode2,
   Fingerprint,
+  FolderOpen,
+  GitBranch,
   Keyboard,
   KeyRound,
   Maximize2,
@@ -12,6 +16,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Search,
   Shield,
   Sparkles,
   Terminal,
@@ -28,11 +33,15 @@ import {
   deleteSimulatedProfile,
   dispatchToolbarKey,
   getActiveProfile,
+  normalizeRepoSlug,
+  openQuickRepo,
+  openWorkspaceTab,
   pasteClipboardIntoActive,
   PHONE_GOOGLE_ACCOUNTS,
   PhoneGoogleAccount,
   renameSimulatedProfile,
   selectPhoneGoogleAccount,
+  setUiScale,
   SimulatorState,
 } from '../utils/simulatorLogic';
 import { ProjectConfig } from '../project/types';
@@ -111,6 +120,8 @@ const SYMBOLS: { label: string; code: string; keyCode: number }[] = [
 export function MobileSimulator({ config }: MobileSimulatorProps) {
   const [sim, setSim] = useState<SimulatorState>(() => createInitialSimulatorState());
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [quickRepoInput, setQuickRepoInput] = useState('');
+  const [quickRepoError, setQuickRepoError] = useState('');
   const [newProfileName, setNewProfileName] = useState('');
   const [profileFormError, setProfileFormError] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -283,6 +294,18 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
     setDrawerOpen(false);
   };
 
+  const handleQuickOpenRepo = (mode: 'github-dev' | 'codespace') => {
+    const normalized = normalizeRepoSlug(quickRepoInput);
+    if (!normalized) {
+      setQuickRepoError('Use owner/repo (e.g. vercel/next.js)');
+      return;
+    }
+    setQuickRepoError('');
+    setQuickRepoInput('');
+    setSim((prev) => openQuickRepo(prev, normalized, mode));
+    setDrawerOpen(false);
+  };
+
   const handleSaveRename = (profileId: string) => {
     if (!renameDraft.trim()) return;
     setSim((prev) => renameSimulatedProfile(prev, profileId, renameDraft));
@@ -409,9 +432,6 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
     }));
   };
 
-  const viewModeLabel =
-    sim.viewMode === 'code' ? 'Code' : sim.viewMode === 'terminal' ? 'Term' : 'Full';
-
   const activeAddressUrl =
     sim.authOverlay === 'github-login'
       ? 'github.com/login'
@@ -419,18 +439,28 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
         ? 'accounts.google.com/o/oauth2/v2/auth'
         : activeProfile.codespaceUrl;
 
+  const codeFontSizePx = Math.max(8.5, Math.round((sim.uiScalePercent / 100) * 12 * 10) / 10);
+
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[#242424] pb-5">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[#2B2B2B] pb-5">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-white">
             Interactive Android Device Prototype
           </h1>
           <p className="mt-1 text-sm text-[#A3A3A3]">
-            Test Phone Google ID Picker, Android Autofill &amp; WebAuthn Passkeys, isolated GeckoView <code className="font-mono text-white">contextId</code> containers, native CodingToolbar shortcuts, and auto-update.
+            Immersive sticky fullscreen (<code className="font-mono text-white">shortEdges</code>), real desktop VS Code Web (<code className="font-mono text-white">VIEWPORT_MODE_DESKTOP</code>), 65%–100% UI scale, Split Panes, Repo Picker, Multi-ID <code className="font-mono text-white">contextId</code>, and Google ID Picker.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            className="inline-flex h-9 items-center gap-2 rounded-md border border-[#2B2B2B] bg-[#1E1E1E] px-3 text-xs font-medium text-white whitespace-nowrap hover:border-[#FF4D00] transition-colors cursor-pointer"
+          >
+            <FolderOpen className="h-3.5 w-3.5 text-[#FF4D00]" aria-hidden="true" />
+            <span>Repo &amp; Scale Drawer</span>
+          </button>
           <button
             type="button"
             onClick={() => setGooglePickerOpen(true)}
@@ -465,29 +495,27 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
       </div>
 
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 items-start">
-        {/* Left: High-Contrast OLED Android Handset */}
+        {/* Left: Edge-to-Edge Immersive Pure-Dark Android Handset */}
         <div className="lg:col-span-5 flex justify-center">
-          <div className="relative w-full max-w-[392px] overflow-hidden rounded-[28px] border-2 border-[#2A2A2A] bg-black shadow-2xl">
-            {/* Android System Status Bar */}
-            {sim.viewMode !== 'fullscreen' && (
-              <div className="flex h-7 items-center justify-between bg-black px-5 font-mono text-[11px] text-[#A3A3A3]">
+          <div className="relative w-full max-w-[396px] overflow-hidden rounded-[26px] border-2 border-[#2B2B2B] bg-black shadow-2xl">
+            {/* System Status Bar: COMPLETELY HIDDEN in Immersive Sticky Fullscreen */}
+            {!sim.immersiveFullscreen && (
+              <div className="flex h-6 items-center justify-between bg-black px-5 font-mono text-[10.5px] text-[#A3A3A3]">
                 <span className="tabular-nums">09:41</span>
-                <div className="flex items-center gap-2.5">
-                  {sim.keepAliveActive && (
-                    <span className="text-[#22C55E] font-medium">WakeLock ON</span>
-                  )}
+                <div className="flex items-center gap-2">
+                  {sim.keepAliveActive && <span className="text-[#22C55E]">WakeLock</span>}
                   <span>5G</span>
                   <span className="tabular-nums">94%</span>
                 </div>
               </div>
             )}
 
-            {/* MainActivity Compact Top Bar */}
-            {sim.viewMode !== 'fullscreen' && (
-              <div className="flex h-11 items-center gap-2 border-b border-[#242424] bg-black px-2.5">
+            {/* Ultra-Compact VS Code Dark Chrome Bar */}
+            {sim.topChromeVisible && (
+              <div className="flex h-9 items-center gap-1.5 border-b border-[#2B2B2B] bg-black px-2">
                 <button
                   type="button"
-                  aria-label="Open Multi-ID Account Switcher"
+                  aria-label="Open Workspace, Repo Picker and Multi-ID Drawer"
                   onClick={() => setDrawerOpen(true)}
                   className="inline-flex h-8 items-center gap-1.5 rounded border border-[#2A2A2A] bg-[#0F0F0F] px-2.5 text-xs font-medium text-white whitespace-nowrap shrink-0 hover:border-[#007ACC] transition-colors cursor-pointer"
                 >
@@ -495,34 +523,34 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                   <span className="max-w-[96px] truncate">{activeProfile.name}</span>
                 </button>
 
-                <div className="min-w-0 flex-1 truncate font-mono text-[11px] text-[#8A8A8A]">
+                <div className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-[#9D9D9D]">
                   {activeAddressUrl}
                 </div>
 
                 <button
                   type="button"
-                  aria-label="Cycle View Mode"
-                  onClick={() => setSim((prev) => ({ ...prev, viewMode: cycleViewMode(prev.viewMode) }))}
-                  className="h-8 rounded px-2 text-xs font-medium text-white whitespace-nowrap shrink-0 hover:bg-[#171717] cursor-pointer"
+                  aria-label="Cycle Desktop VS Code UI Scale"
+                  onClick={() => {
+                    const presets = [65, 75, 80, 90, 100];
+                    const next = presets.find((p) => p > sim.uiScalePercent) ?? presets[0];
+                    setSim((prev) => setUiScale(prev, next));
+                  }}
+                  className="h-7 rounded px-1.5 font-mono text-[11px] font-semibold text-[#FF4D00] whitespace-nowrap shrink-0 hover:bg-[#1E1E1E] cursor-pointer tabular-nums"
                 >
-                  {viewModeLabel}
+                  {sim.uiScalePercent}%
                 </button>
 
                 <button
                   type="button"
-                  aria-label="Reload Codespace session"
+                  aria-label="Reload active container"
                   onClick={() =>
                     setSim((prev) =>
-                      dispatchToolbarKey(prev, {
-                        key: 'F5',
-                        code: 'F5',
-                        keyCode: 116,
-                      })
+                      dispatchToolbarKey(prev, { key: 'F5', code: 'F5', keyCode: 116 })
                     )
                   }
-                  className="inline-flex h-8 w-8 items-center justify-center rounded text-[#A3A3A3] hover:bg-[#171717] hover:text-white cursor-pointer"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded text-[#9D9D9D] hover:bg-[#1E1E1E] hover:text-white cursor-pointer"
                 >
-                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <RefreshCw className="h-3 w-3" aria-hidden="true" />
                 </button>
               </div>
             )}
@@ -535,7 +563,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                   onClick={() => setSim((prev) => ({ ...prev, viewMode: 'code' }))}
                   className="absolute right-2.5 top-2.5 z-20 rounded border border-[#2E2E2E] bg-black/90 px-2.5 py-1 text-[11px] font-medium text-white hover:border-[#007ACC] cursor-pointer"
                 >
-                  Exit Full
+                  Bar
                 </button>
               )}
 
@@ -548,15 +576,15 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                       type="button"
                       aria-label="Close Command Palette"
                       onClick={() => setSim((prev) => ({ ...prev, commandPaletteOpen: false }))}
-                      className="text-[#A3A3A3] hover:text-white cursor-pointer"
+                      className="text-[#9D9D9D] hover:text-white cursor-pointer"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
                   <ul className="mt-1.5 space-y-1 font-mono text-[11px] text-[#D4D4D4]">
-                    <li className="rounded bg-[#1A1A1A] px-2 py-1 text-white">GitHub Copilot: Open Inline Chat</li>
-                    <li className="px-2 py-1">Codespaces: Rebuild Container</li>
-                    <li className="px-2 py-1">Terminal: Focus Integrated Terminal</li>
+                    <li className="rounded bg-[#252526] px-2 py-1 text-white">View: Split Editor Right (Ctrl+\)</li>
+                    <li className="px-2 py-1">View: Focus Files Explorer (Ctrl+Shift+E)</li>
+                    <li className="px-2 py-1">GitHub Copilot: Open Inline Chat (Ctrl+I)</li>
                   </ul>
                 </div>
               )}
@@ -565,12 +593,12 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
               {sim.authOverlay === 'github-login' && (
                 <div className="absolute inset-0 z-25 flex flex-col justify-between overflow-y-auto bg-[#060606] p-4">
                   <div>
-                    <div className="flex items-center justify-between border-b border-[#222] pb-2.5">
+                    <div className="flex items-center justify-between border-b border-[#2B2B2B] pb-2.5">
                       <div>
                         <div className="font-display text-sm font-bold text-white">
                           Sign in to GitHub
                         </div>
-                        <div className="font-mono text-[10px] text-[#8A8A8A]">
+                        <div className="font-mono text-[10px] text-[#9D9D9D]">
                           Container: {activeProfile.contextId}
                         </div>
                       </div>
@@ -578,7 +606,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                         type="button"
                         aria-label="Return to Codespace"
                         onClick={() => setSim((prev) => ({ ...prev, authOverlay: 'none' }))}
-                        className="text-[#8A8A8A] hover:text-white cursor-pointer"
+                        className="text-[#9D9D9D] hover:text-white cursor-pointer"
                       >
                         <X className="h-4 w-4" />
                       </button>
@@ -620,7 +648,6 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                         />
                       </div>
 
-                      {/* Android Autofill / Google Password Manager Suggestion Bar */}
                       {sim.autofillBannerVisible ? (
                         <div className="flex items-center justify-between gap-2 rounded border border-[#007ACC]/70 bg-[#120A07] px-2.5 py-2">
                           <div className="min-w-0">
@@ -666,7 +693,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                         <button
                           type="button"
                           onClick={handleCompletePasskeyAuth}
-                          className="inline-flex h-8 items-center justify-center gap-1.5 rounded border border-[#2E2E2E] bg-[#111] px-2 text-[11px] font-medium text-white hover:border-[#22C55E] cursor-pointer"
+                          className="inline-flex h-8 items-center justify-center gap-1.5 rounded border border-[#2B2B2B] bg-[#1E1E1E] px-2 text-[11px] font-medium text-white hover:border-[#22C55E] cursor-pointer"
                         >
                           <Fingerprint className="h-3.5 w-3.5 text-[#22C55E]" aria-hidden="true" />
                           <span>Passkey</span>
@@ -682,17 +709,17 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                       </div>
                     </div>
                   </div>
-                  <div className="mt-3 border-t border-[#1E1E1E] pt-2 font-mono text-[10px] text-[#737373]">
+                  <div className="mt-3 border-t border-[#2B2B2B] pt-2 font-mono text-[10px] text-[#737373]">
                     WebAuthn enabled · Android AutofillManager bridged
                   </div>
                 </div>
               )}
 
-              {/* accounts.google.com OAuth Popup Overlay (onNewSession) */}
+              {/* accounts.google.com OAuth Popup Overlay */}
               {sim.authOverlay === 'google-oauth-popup' && (
                 <div className="absolute inset-0 z-25 flex flex-col justify-between bg-[#080808] p-4">
                   <div>
-                    <div className="flex items-center justify-between border-b border-[#242424] pb-2.5">
+                    <div className="flex items-center justify-between border-b border-[#2B2B2B] pb-2.5">
                       <div>
                         <div className="font-display text-sm font-bold text-white">
                           Google OAuth Popup
@@ -705,13 +732,13 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                         type="button"
                         aria-label="Back to GitHub Login"
                         onClick={() => setSim((prev) => ({ ...prev, authOverlay: 'github-login' }))}
-                        className="text-[#8A8A8A] hover:text-white cursor-pointer"
+                        className="text-[#9D9D9D] hover:text-white cursor-pointer"
                       >
                         <X className="h-4 w-4" />
                       </button>
                     </div>
 
-                    <div className="mt-3 space-y-2.5 rounded border border-[#242424] bg-black p-3">
+                    <div className="mt-3 space-y-2.5 rounded border border-[#2B2B2B] bg-black p-3">
                       <div className="text-xs font-medium text-white">
                         Sign in to GitHub with Google
                       </div>
@@ -729,7 +756,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                     <button
                       type="button"
                       onClick={() => setSim((prev) => ({ ...prev, authOverlay: 'github-login' }))}
-                      className="h-8 rounded border border-[#262626] px-3 text-xs text-[#A3A3A3] hover:text-white cursor-pointer"
+                      className="h-8 rounded border border-[#2B2B2B] px-3 text-xs text-[#A3A3A3] hover:text-white cursor-pointer"
                     >
                       Back
                     </button>
@@ -746,7 +773,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
 
               {/* Copilot Inline Chat Overlay (Ctrl+I) */}
               {sim.copilotInlineOpen && (
-                <div className="absolute inset-x-3 top-14 z-20 rounded-lg border border-white bg-black p-2.5">
+                <div className="absolute inset-x-3 top-12 z-20 rounded border border-white bg-black p-2.5">
                   <div className="flex items-center justify-between text-xs font-medium text-white">
                     <span className="inline-flex items-center gap-1.5">
                       <Sparkles className="h-3.5 w-3.5 text-[#007ACC]" aria-hidden="true" />
@@ -765,7 +792,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                     </button>
                   </div>
                   <p className="mt-1.5 font-mono text-[11px] text-[#A3A3A3]">
-                    Ask Copilot to refactor {activeProfile.activeFile} using Desktop UA session...
+                    Ask Copilot to refactor {activeProfile.activeFile} inside Desktop GeckoView...
                   </p>
                 </div>
               )}
@@ -1086,7 +1113,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                   }}
                   className="h-8 rounded border border-[#262626] bg-[#141414] px-2 font-mono text-[10px] text-white shrink-0 cursor-pointer"
                 >
-                  Copilot
+                  Palette
                 </button>
                 <button
                   type="button"
@@ -1096,7 +1123,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                   }}
                   className="h-8 rounded border border-[#262626] bg-[#141414] px-2 font-mono text-[10px] text-white shrink-0 cursor-pointer"
                 >
-                  Chat
+                  Copilot
                 </button>
                 <button
                   type="button"
@@ -1158,7 +1185,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                       dispatchToolbarKey(prev, { key: 'Escape', code: 'Escape', keyCode: 27 })
                     )
                   }
-                  className="h-8 min-w-[36px] rounded border border-[#262626] bg-[#141414] px-2 font-mono text-[11px] text-white shrink-0 hover:border-white cursor-pointer"
+                  className="h-7 min-w-[34px] rounded border border-[#2B2B2B] bg-[#1E1E1E] px-1.5 font-mono text-[10.5px] text-white shrink-0 hover:border-white cursor-pointer"
                 >
                   Esc
                 </button>
@@ -1169,7 +1196,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                       dispatchToolbarKey(prev, { key: 'Tab', code: 'Tab', keyCode: 9 })
                     )
                   }
-                  className="h-8 min-w-[36px] rounded border border-[#262626] bg-[#141414] px-2 font-mono text-[11px] text-white shrink-0 hover:border-white cursor-pointer"
+                  className="h-7 min-w-[34px] rounded border border-[#2B2B2B] bg-[#1E1E1E] px-1.5 font-mono text-[10.5px] text-white shrink-0 hover:border-white cursor-pointer"
                 >
                   Tab
                 </button>
@@ -1193,7 +1220,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                         })
                       )
                     }
-                    className="h-8 w-8 rounded border border-[#262626] bg-[#141414] font-mono text-xs text-white shrink-0 hover:border-white cursor-pointer"
+                    className="h-7 w-7 rounded border border-[#2B2B2B] bg-[#1E1E1E] font-mono text-[11px] text-white shrink-0 hover:border-white cursor-pointer"
                   >
                     {arrow.label}
                   </button>
@@ -1213,7 +1240,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                         })
                       )
                     }
-                    className="h-8 w-8 rounded border border-[#262626] bg-[#141414] font-mono text-xs text-white shrink-0 hover:border-white cursor-pointer"
+                    className="h-7 w-7 rounded border border-[#2B2B2B] bg-[#1E1E1E] font-mono text-[11px] text-white shrink-0 hover:border-white cursor-pointer"
                   >
                     {sym.label}
                   </button>
@@ -1388,7 +1415,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                     </div>
                     <button
                       type="button"
-                      aria-label="Close Account Drawer"
+                      aria-label="Close Workspace Drawer"
                       onClick={() => setDrawerOpen(false)}
                       className="inline-flex h-7 w-7 items-center justify-center rounded text-[#A3A3A3] hover:bg-[#1A1A1A] hover:text-white cursor-pointer"
                     >
@@ -1517,15 +1544,10 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setSim((prev) => ({
-                                    ...prev,
-                                    activeProfileId: profile.id,
-                                    commandPaletteOpen: false,
-                                    copilotInlineOpen: false,
-                                  }));
+                                  setSim((prev) => openQuickRepo(prev, slug, 'github-dev'));
                                   setDrawerOpen(false);
                                 }}
-                                className="min-w-0 flex-1 text-left cursor-pointer"
+                                className="truncate text-left text-white hover:text-[#FF4D00] cursor-pointer"
                               >
                                 <div className={`truncate text-[10px] font-semibold ${isActive ? 'text-[#007ACC]' : 'text-white'}`}>
                                   {profile.name}
@@ -1559,15 +1581,146 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                                 </button>
                               </div>
                             </div>
-                          )}
+                          ))}
                         </div>
                       );
                     })}
 
                   </div>
 
-                  {/* Sign in / Pick Phone Google ID (Credential Manager) */}
-                  <div className="mt-3 border-t border-[#242424] pt-3">
+                  {/* 2. Desktop VS Code UI Scale / Zoom Slider (65% - 100%) */}
+                  <div className="mt-3 border-t border-[#2B2B2B] pt-2.5">
+                    <div className="flex items-center justify-between font-mono text-[10px]">
+                      <span className="font-semibold text-[#9D9D9D] uppercase">
+                        Desktop VS Code Scale
+                      </span>
+                      <span className="font-bold text-[#FF4D00] tabular-nums">
+                        {sim.uiScalePercent}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Desktop VS Code UI Scale"
+                      min={65}
+                      max={100}
+                      step={5}
+                      value={sim.uiScalePercent}
+                      onChange={(e) => setSim((prev) => setUiScale(prev, Number(e.target.value)))}
+                      className="mt-1.5 w-full accent-[#FF4D00] cursor-pointer"
+                    />
+                    <div className="mt-1 grid grid-cols-4 gap-1">
+                      {[65, 75, 85, 100].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setSim((prev) => setUiScale(prev, preset))}
+                          className={`h-6 rounded border font-mono text-[10px] cursor-pointer tabular-nums ${
+                            sim.uiScalePercent === preset
+                              ? 'border-[#FF4D00] bg-[#1E1E1E] text-[#FF4D00]'
+                              : 'border-[#2B2B2B] bg-[#141414] text-[#9D9D9D] hover:text-white'
+                          }`}
+                        >
+                          {preset}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 3. Multi-ID GitHub Containers */}
+                  <div className="mt-3 border-t border-[#2B2B2B] pt-2.5">
+                    <div className="font-mono text-[10px] font-semibold text-[#9D9D9D] uppercase">
+                      Multi-ID Containers
+                    </div>
+                    <div className="mt-1.5 space-y-1.5">
+                      {sim.profiles.map((profile) => {
+                        const isActive = profile.id === activeProfile.id;
+                        const isRenaming = renamingId === profile.id;
+                        return (
+                          <div
+                            key={profile.id}
+                            className={`rounded border p-2 ${
+                              isActive
+                                ? 'border-[#FF4D00] bg-[#1E1E1E]'
+                                : 'border-[#2B2B2B] bg-[#141414]'
+                            }`}
+                          >
+                            {isRenaming ? (
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  aria-label={`Rename ${profile.name}`}
+                                  value={renameDraft}
+                                  onChange={(e) => setRenameDraft(e.target.value)}
+                                  className="h-6 flex-1 rounded border border-[#333] bg-black px-1.5 text-[11px] text-white focus:border-[#FF4D00] focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleSaveRename(profile.id)}
+                                  className="h-6 rounded bg-white px-2 text-[10px] font-semibold text-black cursor-pointer"
+                                >
+                                  Save
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-start justify-between gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSim((prev) => ({
+                                      ...prev,
+                                      activeProfileId: profile.id,
+                                      activeWorkspacePage: 'vscode',
+                                      commandPaletteOpen: false,
+                                      copilotInlineOpen: false,
+                                    }));
+                                    setDrawerOpen(false);
+                                  }}
+                                  className="min-w-0 flex-1 text-left cursor-pointer"
+                                >
+                                  <div
+                                    className={`truncate text-[11.5px] font-semibold ${
+                                      isActive ? 'text-[#FF4D00]' : 'text-white'
+                                    }`}
+                                  >
+                                    {profile.name}
+                                  </div>
+                                  <div className="truncate font-mono text-[9.5px] text-[#9D9D9D]">
+                                    {profile.linkedGoogleEmail
+                                      ? `${profile.linkedGoogleEmail} · ${profile.contextId}`
+                                      : `${profile.contextId} · ${profile.githubUser}`}
+                                  </div>
+                                </button>
+                                <div className="flex items-center gap-0.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    aria-label={`Rename ${profile.name}`}
+                                    onClick={() => {
+                                      setRenamingId(profile.id);
+                                      setRenameDraft(profile.name);
+                                    }}
+                                    className="inline-flex h-6 w-6 items-center justify-center rounded text-[#9D9D9D] hover:bg-[#252526] hover:text-white cursor-pointer"
+                                  >
+                                    <Pencil className="h-3 w-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-label={`Delete ${profile.name}`}
+                                    disabled={sim.profiles.length <= 1}
+                                    onClick={() =>
+                                      setSim((prev) => deleteSimulatedProfile(prev, profile.id))
+                                    }
+                                    className="inline-flex h-6 w-6 items-center justify-center rounded text-[#EF4444] hover:bg-[#252526] disabled:opacity-30 cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
                     <button
                       type="button"
                       onClick={() => {
@@ -1579,14 +1732,8 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                       <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Sign in / Pick Google ID</span>
                     </button>
-                  </div>
 
-                  {/* Add New Isolated Profile Form */}
-                  <form onSubmit={handleAddProfile} className="mt-3 border-t border-[#242424] pt-3">
-                    <label htmlFor="new-profile-input" className="block text-[11px] font-medium text-white">
-                      Add Account Container
-                    </label>
-                    <div className="mt-1.5 flex gap-1.5">
+                    <form onSubmit={handleAddProfile} className="mt-2 flex gap-1.5">
                       <input
                         id="new-profile-input"
                         type="text"
@@ -1602,34 +1749,33 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                         type="submit"
                         className="inline-flex h-8 items-center gap-1 rounded bg-white px-3 text-xs font-semibold text-black hover:bg-[#007ACC] cursor-pointer"
                       >
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Plus className="h-3 w-3" aria-hidden="true" />
                         <span>Add</span>
                       </button>
-                    </div>
+                    </form>
                     {profileFormError && (
-                      <p className="mt-1 text-[11px] text-[#EF4444]">{profileFormError}</p>
+                      <p className="mt-1 text-[10px] text-[#EF4444]">{profileFormError}</p>
                     )}
-                  </form>
+                  </div>
 
-                  {/* Keep-Alive & Auto-Update Controls inside Drawer */}
-                  <div className="mt-3 space-y-2 border-t border-[#242424] pt-3">
+                  {/* 4. Keep-Alive & Auto-Update */}
+                  <div className="mt-3 space-y-1.5 border-t border-[#2B2B2B] pt-2.5">
                     <button
                       type="button"
                       onClick={() =>
                         setSim((prev) => ({ ...prev, keepAliveActive: !prev.keepAliveActive }))
                       }
-                      className="flex w-full items-center justify-between rounded border border-[#262626] bg-black px-3 py-2 text-xs text-white hover:border-white cursor-pointer"
+                      className="flex w-full items-center justify-between rounded border border-[#2B2B2B] bg-[#1E1E1E] px-2.5 py-1.5 text-[11px] text-white hover:border-white cursor-pointer"
                     >
                       <span>Keep WebSockets Alive</span>
                       <span
-                        className={`font-mono text-[11px] font-semibold ${
+                        className={`font-mono text-[10.5px] font-semibold ${
                           sim.keepAliveActive ? 'text-[#22C55E]' : 'text-[#737373]'
                         }`}
                       >
                         {sim.keepAliveActive ? 'ON' : 'OFF'}
                       </span>
                     </button>
-
                     <button
                       type="button"
                       onClick={() => {
@@ -1655,8 +1801,8 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
             {/* Android Credential Manager: Phone Google ID Picker Bottom Sheet */}
             {googlePickerOpen && (
               <div className="absolute inset-0 z-40 flex items-end bg-black/80">
-                <div className="w-full rounded-t-2xl border-t border-[#2E2E2E] bg-[#0B0B0B] p-4 shadow-2xl">
-                  <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[#333]" />
+                <div className="w-full rounded-t-2xl border-t border-[#2B2B2B] bg-[#1E1E1E] p-4 shadow-2xl">
+                  <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[#3A3A3A]" />
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h3 className="font-display text-base font-bold text-white">
@@ -1670,7 +1816,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                       type="button"
                       aria-label="Close Google ID Picker"
                       onClick={() => setGooglePickerOpen(false)}
-                      className="text-[#8A8A8A] hover:text-white cursor-pointer"
+                      className="text-[#9D9D9D] hover:text-white cursor-pointer"
                     >
                       <X className="h-4 w-4" />
                     </button>
@@ -1691,7 +1837,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                           <div className="truncate text-xs font-semibold text-white">
                             {account.displayName}
                           </div>
-                          <div className="truncate font-mono text-[10.5px] text-[#8A8A8A]">
+                          <div className="truncate font-mono text-[10.5px] text-[#9D9D9D]">
                             {account.email}
                           </div>
                         </div>
@@ -1707,7 +1853,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                   <button
                     type="button"
                     onClick={() => setGooglePickerOpen(false)}
-                    className="mt-3 h-8 w-full rounded border border-[#262626] text-xs font-medium text-[#A3A3A3] hover:text-white cursor-pointer"
+                    className="mt-3 h-8 w-full rounded border border-[#2B2B2B] text-xs font-medium text-[#A3A3A3] hover:text-white cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -1718,7 +1864,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
             {/* In-App GitHub Releases Auto-Update Modal */}
             {updateModal !== 'closed' && (
               <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/85 p-4">
-                <div className="w-full rounded-xl border border-[#2E2E2E] bg-[#0B0B0B] p-4">
+                <div className="w-full rounded-lg border border-[#2B2B2B] bg-[#1E1E1E] p-4">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h3 className="font-display text-base font-bold text-white">
@@ -1732,24 +1878,24 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                       type="button"
                       aria-label="Close Update Dialog"
                       onClick={() => setUpdateModal('closed')}
-                      className="text-[#8A8A8A] hover:text-white cursor-pointer"
+                      className="text-[#9D9D9D] hover:text-white cursor-pointer"
                     >
                       <X className="h-4 w-4" />
                     </button>
                   </div>
 
-                  <div className="mt-3 rounded border border-[#1E1E1E] bg-black p-2.5 font-mono text-[11px] leading-4 text-[#A3A3A3]">
+                  <div className="mt-3 rounded border border-[#2B2B2B] bg-black p-2.5 font-mono text-[11px] leading-4 text-[#A3A3A3]">
                     <div>GET /repos/{config.githubOwner}/{config.githubRepo}/releases/latest</div>
                     <div className="mt-2 text-[#D4D4D4]">
-                      • Upgraded Mozilla GeckoView engine
-                      <br />• Improved Passkey / 2FA onNewSession popup handoff
-                      <br />• Added double-tap lock for Ctrl &amp; Alt keys
+                      • True Immersive Sticky Fullscreen (shortEdges)
+                      <br />• Desktop VS Code UI Scale (65%–100%) + Split Panes
+                      <br />• Drawer Repo &amp; Codespace Picker + Quick Open
                     </div>
                   </div>
 
                   {(updateModal === 'downloading' || updateModal === 'ready') && (
                     <div className="mt-3">
-                      <div className="h-1.5 w-full overflow-hidden rounded bg-[#1E1E1E]">
+                      <div className="h-1.5 w-full overflow-hidden rounded bg-black">
                         <div
                           className="h-full bg-[#007ACC] transition-all duration-150"
                           style={{ width: `${downloadPercent}%` }}
@@ -1767,7 +1913,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                     <button
                       type="button"
                       onClick={() => setUpdateModal('closed')}
-                      className="h-8 rounded border border-[#262626] px-3 text-xs text-[#A3A3A3] hover:text-white cursor-pointer"
+                      className="h-8 rounded border border-[#2B2B2B] px-3 text-xs text-[#A3A3A3] hover:text-white cursor-pointer"
                     >
                       Later
                     </button>
@@ -1799,7 +1945,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
         {/* Right: Native Runtime Inspector & Clipboard Bridge */}
         <div className="lg:col-span-7 space-y-6">
           {/* Active Container Summary */}
-          <div className="rounded-lg border border-[#242424] bg-[#070707] p-5">
+          <div className="rounded-lg border border-[#2B2B2B] bg-[#070707] p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-display text-base font-semibold text-white">
                 Active Isolated GeckoView Session
@@ -1809,7 +1955,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                 onClick={() => setDrawerOpen(true)}
                 className="text-xs font-medium text-[#007ACC] hover:underline cursor-pointer"
               >
-                Switch / Manage Containers ({sim.profiles.length})
+                Open Repo Picker / Scale / Containers ({sim.profiles.length})
               </button>
             </div>
 
@@ -1823,6 +1969,12 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                 <div className="mt-1 font-mono text-[#007ACC]">{activeProfile.contextId}</div>
               </div>
               <div>
+                <div className="text-[#8A8A8A]">Desktop Viewport &amp; UI Scale</div>
+                <div className="mt-1 font-mono text-white tabular-nums">
+                  VIEWPORT_MODE_DESKTOP · {sim.uiScalePercent}% · {sim.immersiveFullscreen ? 'Immersive shortEdges' : 'System Bars'}
+                </div>
+              </div>
+              <div>
                 <div className="text-[#8A8A8A]">Linked Google ID (Credential Manager)</div>
                 <div className="mt-1 font-mono text-white">
                   {activeProfile.linkedGoogleEmail ?? 'Unlinked · Tap Pick Google ID'}
@@ -1833,10 +1985,6 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                 <div className="mt-1 font-mono text-[#22C55E]">
                   Autofill.Session + FIDO2 Passkeys ON
                 </div>
-              </div>
-              <div>
-                <div className="text-[#8A8A8A]">Isolated Cookie Partition</div>
-                <div className="mt-1 font-mono text-white">{activeProfile.cookieHash}</div>
               </div>
               <div>
                 <div className="text-[#8A8A8A]">Foreground Service / WakeLock</div>
@@ -1856,12 +2004,12 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
           </div>
 
           {/* Native Android Clipboard Bridge */}
-          <div className="rounded-lg border border-[#242424] bg-[#070707] p-5">
+          <div className="rounded-lg border border-[#2B2B2B] bg-[#070707] p-5">
             <h2 className="font-display text-base font-semibold text-white">
               Android Clipboard Bridge
             </h2>
             <p className="mt-1 text-xs text-[#A3A3A3]">
-              Edit text on the simulated Android <code className="font-mono text-white">ClipboardManager</code> and inject it directly into VS Code or xterm via the built-in WebExtension Port.
+              Edit text on the simulated Android <code className="font-mono text-white">ClipboardManager</code> and inject it directly into desktop VS Code or xterm via the built-in WebExtension Port.
             </p>
             <div className="mt-3 flex flex-col gap-2 sm:flex-row">
               <input
@@ -1885,10 +2033,10 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
           </div>
 
           {/* Live WebExtension Port & KeyboardEvent Log */}
-          <div className="rounded-lg border border-[#242424] bg-[#070707] p-5">
+          <div className="rounded-lg border border-[#2B2B2B] bg-[#070707] p-5">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-base font-semibold text-white">
-                Dispatched KeyboardEvent Stream
+                Dispatched KeyboardEvent &amp; Bridge Stream
               </h2>
               <span className="font-mono text-xs text-[#8A8A8A] tabular-nums">
                 {sim.eventLog.length} events
@@ -1897,7 +2045,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
 
             {sim.eventLog.length === 0 ? (
               <p className="mt-4 border-t border-[#1C1C1C] pt-4 text-xs text-[#8A8A8A]">
-                Tap any key on the Native Coding Toolbar (Cmd Palette, Terminal, Copilot, arrows, or symbols) to inspect the synthesized DOM KeyboardEvent payload sent over the GeckoView Port.
+                Tap Explorer (Ctrl+Shift+E), Split (Ctrl+\), Sidebar (Ctrl+B), Terminal (Ctrl+`), Palette (Ctrl+Shift+P), or open the Repo &amp; Scale Drawer to inspect live GeckoView Port payloads.
               </p>
             ) : (
               <div className="mt-3 overflow-x-auto border-t border-[#1C1C1C] pt-3">

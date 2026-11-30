@@ -46,6 +46,40 @@ test('assembled Android project contains all required deliverables with zero pla
   assert.match(geckoManager.content, /Autofill\.Delegate/);
   assert.match(geckoManager.content, /activityDelegate/);
   assert.match(geckoManager.content, /accounts\.google\.com/);
+  assert.match(geckoManager.content, /USER_AGENT_MODE_DESKTOP/);
+  assert.match(geckoManager.content, /VIEWPORT_MODE_DESKTOP/);
+  assert.match(geckoManager.content, /fun loadUrlInActiveSession/);
+  assert.match(geckoManager.content, /fun setUiScale/);
+
+  const themesXml = files.find((f) => f.path.endsWith('themes.xml'));
+  assert.ok(themesXml);
+  assert.match(themesXml.content, /shortEdges/);
+  assert.match(themesXml.content, /windowFullscreen/);
+
+  const mainActivity = files.find((f) => f.path.endsWith('MainActivity.kt'));
+  assert.ok(mainActivity);
+  assert.match(mainActivity.content, /LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES/);
+  assert.match(mainActivity.content, /BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE/);
+  assert.match(mainActivity.content, /WindowInsetsCompat\.Type\.systemBars\(\)/);
+  assert.match(mainActivity.content, /https:\/\/github\.com\/\?tab=repositories/);
+  assert.match(mainActivity.content, /https:\/\/github\.dev\//);
+  assert.ok(!mainActivity.content.includes('fontFamily = null'));
+
+  const toolbar = files.find((f) => f.path.endsWith('CodingToolbarView.kt'));
+  assert.ok(toolbar);
+  assert.match(toolbar.content, /"Explorer"/);
+  assert.match(toolbar.content, /"Split"/);
+  assert.match(toolbar.content, /"Sidebar"/);
+  assert.match(toolbar.content, /code = "Backslash"/);
+  assert.match(toolbar.content, /code = "KeyE"/);
+  assert.match(toolbar.content, /code = "KeyB"/);
+
+  const drawerXml = files.find((f) => f.path.endsWith('drawer_profiles.xml'));
+  assert.ok(drawerXml);
+  assert.match(drawerXml.content, /btnMyRepositories/);
+  assert.match(drawerXml.content, /btnMyCodespaces/);
+  assert.match(drawerXml.content, /etQuickRepo/);
+  assert.match(drawerXml.content, /sliderUiScale/);
 });
 
 test('generated Android package paths and namespace stay consistent for custom package names', () => {

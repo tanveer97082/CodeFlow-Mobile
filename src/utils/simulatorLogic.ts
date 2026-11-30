@@ -39,6 +39,13 @@ export interface SimulatorState {
   profiles: SimulatedProfile[];
   activeProfileId: string;
   viewMode: ViewMode;
+  immersiveFullscreen: boolean;
+  topChromeVisible: boolean;
+  uiScalePercent: number;
+  explorerOpen: boolean;
+  splitPaneOpen: boolean;
+  activeWorkspacePage: 'vscode' | 'repositories' | 'codespaces';
+  recentRepos: string[];
   ctrlState: ModifierState;
   altState: ModifierState;
   shiftState: ModifierState;
@@ -91,9 +98,8 @@ export function createInitialSimulatorState(): SimulatorState {
           'val settings = GeckoSessionSettings.Builder()',
           '    .contextId(profile.contextId)',
           '    .userAgentMode(USER_AGENT_MODE_DESKTOP)',
+          '    .viewportMode(VIEWPORT_MODE_DESKTOP)',
           '    .build()',
-          '',
-          '// Ready for mobile Codespaces input',
         ].join('\n'),
         editorUndoStack: [],
         editorRedoStack: [],
@@ -147,6 +153,13 @@ export function createInitialSimulatorState(): SimulatorState {
     ],
     activeProfileId: 'profile_1',
     viewMode: 'code',
+    immersiveFullscreen: true,
+    topChromeVisible: true,
+    uiScalePercent: 80,
+    explorerOpen: true,
+    splitPaneOpen: true,
+    activeWorkspacePage: 'vscode',
+    recentRepos: ['octocat/codegecko-android', 'microsoft/vscode'],
     ctrlState: 'off',
     altState: 'off',
     shiftState: 'off',
@@ -170,6 +183,123 @@ export function getActiveProfile(state: SimulatorState): SimulatedProfile {
     state.profiles.find((p) => p.id === state.activeProfileId) ??
     state.profiles[0]
   );
+}
+
+export function normalizeRepoSlug(rawInput: string): string | null {
+  const cleaned = rawInput
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/^github\.com\//i, '')
+    .replace(/^github\.dev\//i, '')
+    .replace(/^\/+|\/+$/g, '')
+    .replace(/\.git$/i, '');
+  const segments = cleaned.split('/').filter(Boolean);
+  if (segments.length < 2) return null;
+  return `${segments[0]}/${segments[1]}`;
+}
+
+export function setUiScale(state: SimulatorState, scalePercent: number): SimulatorState {
+  const clamped = Math.max(65, Math.min(100, Math.round(scalePercent)));
+  const eventEntry: DispatchedKeyEvent = {
+    id: `evt_${Date.now()}_scale`,
+    timestamp: new Date().toISOString().slice(11, 19),
+    key: 'SET_UI_SCALE',
+    code: `${clamped}%`,
+    keyCode: 0,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    actionSummary: `Desktop VS Code scale set to ${clamped}% (Activity Bar + Split Panes fit)`,
+  };
+  return {
+    ...state,
+    uiScalePercent: clamped,
+    eventLog: [eventEntry, ...state.eventLog].slice(0, 12),
+  };
+}
+
+export function openWorkspaceTab(
+  state: SimulatorState,
+  tab: 'repositories' | 'codespaces'
+): SimulatorState {
+  const active = getActiveProfile(state);
+  const url =
+    tab === 'repositories'
+      ? 'github.com/?tab=repositories'
+      : 'github.com/codespaces';
+  const eventEntry: DispatchedKeyEvent = {
+    id: `evt_${Date.now()}_nav`,
+    timestamp: new Date().toISOString().slice(11, 19),
+    key: 'LOAD_URI',
+    code: active.contextId,
+    keyCode: 0,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    actionSummary: `Loaded https://${url} inside ${active.contextId} (session preserved)`,
+  };
+  return {
+    ...state,
+    activeWorkspacePage: tab,
+    authOverlay: 'none',
+    profiles: state.profiles.map((p) =>
+      p.id === active.id ? { ...p, codespaceUrl: url } : p
+    ),
+    eventLog: [eventEntry, ...state.eventLog].slice(0, 12),
+  };
+}
+
+export function openQuickRepo(
+  state: SimulatorState,
+  rawSlug: string,
+  mode: 'github-dev' | 'codespace'
+): SimulatorState {
+  const slug = normalizeRepoSlug(rawSlug);
+  if (!slug) return state;
+  const active = getActiveProfile(state);
+  const targetUrl =
+    mode === 'codespace'
+      ? `github.com/codespaces/new?repo=${slug}`
+      : `github.dev/${slug}`;
+  const repoName = slug.split('/')[1];
+  const updatedRecent = [
+    slug,
+    ...state.recentRepos.filter((r) => r.toLowerCase() !== slug.toLowerCase()),
+  ].slice(0, 5);
+
+  const eventEntry: DispatchedKeyEvent = {
+    id: `evt_${Date.now()}_repo`,
+    timestamp: new Date().toISOString().slice(11, 19),
+    key: mode === 'codespace' ? 'OPEN_CODESPACE' : 'OPEN_GITHUB_DEV',
+    code: active.contextId,
+    keyCode: 0,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    actionSummary: `Opened ${slug} → https://${targetUrl} in ${active.contextId}`,
+  };
+
+  return {
+    ...state,
+    activeWorkspacePage: 'vscode',
+    authOverlay: 'none',
+    recentRepos: updatedRecent,
+    profiles: state.profiles.map((p) =>
+      p.id === active.id
+        ? {
+            ...p,
+            codespaceUrl: targetUrl,
+            activeFile: `${repoName}/MainActivity.kt`,
+            terminalLines: [
+              ...p.terminalLines.slice(-2),
+              `$ gh repo view ${slug} --web`,
+              `Mounted ${slug} in desktop VS Code (${active.contextId})`,
+            ],
+          }
+        : p
+    ),
+    eventLog: [eventEntry, ...state.eventLog].slice(0, 12),
+  };
 }
 
 export function addSimulatedProfile(
@@ -202,6 +332,7 @@ export function addSimulatedProfile(
     ...state,
     profiles: [...state.profiles, created],
     activeProfileId: created.id,
+    activeWorkspacePage: 'vscode',
     commandPaletteOpen: false,
     copilotInlineOpen: false,
   };
@@ -315,7 +446,34 @@ export function dispatchToolbarKey(
   const active = getActiveProfile(nextState);
   const keyLower = input.key.toLowerCase();
 
-  if (effectiveCtrl && effectiveShift && input.key.toUpperCase() === 'P') {
+  if (effectiveCtrl && effectiveShift && input.key.toUpperCase() === 'E') {
+    nextState = {
+      ...nextState,
+      activeWorkspacePage: 'vscode',
+      explorerOpen: !nextState.explorerOpen,
+    };
+    actionSummary = nextState.explorerOpen
+      ? 'Focused VS Code Folder Explorer (Ctrl+Shift+E)'
+      : 'Collapsed Folder Explorer (Ctrl+Shift+E)';
+  } else if (effectiveCtrl && input.key === '\\') {
+    nextState = {
+      ...nextState,
+      activeWorkspacePage: 'vscode',
+      splitPaneOpen: !nextState.splitPaneOpen,
+    };
+    actionSummary = nextState.splitPaneOpen
+      ? 'Split Editor into 2 Partitions (Ctrl+\\)'
+      : 'Merged Split Editor Partition (Ctrl+\\)';
+  } else if (effectiveCtrl && !effectiveShift && input.key.toLowerCase() === 'b') {
+    nextState = {
+      ...nextState,
+      activeWorkspacePage: 'vscode',
+      explorerOpen: !nextState.explorerOpen,
+    };
+    actionSummary = nextState.explorerOpen
+      ? 'Toggled Primary Sidebar Open (Ctrl+B)'
+      : 'Toggled Primary Sidebar Hidden (Ctrl+B)';
+  } else if (effectiveCtrl && effectiveShift && input.key.toUpperCase() === 'P') {
     nextState = {
       ...nextState,
       commandPaletteOpen: !nextState.commandPaletteOpen,
