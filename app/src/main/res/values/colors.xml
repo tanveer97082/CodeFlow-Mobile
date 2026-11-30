@@ -6,6 +6,7 @@
     <color name="surface_elevated">#1E1E1E</color>
     <color name="surface_hover">#252526</color>
     <color name="hairline_border">#2B2B2B</color>
+    <color name="top_bar_divider">#1F1F23</color>
     <color name="text_primary">#FFFFFF</color>
     <color name="text_secondary">#9D9D9D</color>
     <color name="accent_primary">#007ACC</color>

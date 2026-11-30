@@ -17,61 +17,53 @@
         <LinearLayout
             android:id="@+id/topBar"
             android:layout_width="match_parent"
-            android:layout_height="36dp"
+            android:layout_height="40dp"
             android:background="@color/oled_black"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingHorizontal="6dp">
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDrawerMenu"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:contentDescription="Open workspace menu"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="0dp"
+                android:text="☰"
+                android:textColor="@color/text_primary"
+                android:textSize="18sp" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnProfileMenu"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="wrap_content"
-                android:layout_height="28dp"
+                android:layout_height="26dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:minWidth="0dp"
-                android:paddingHorizontal="8dp"
+                android:paddingHorizontal="7dp"
                 android:text="ID 1"
                 android:textColor="@color/text_primary"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 app:backgroundTint="@color/vscode_surface"
-                app:cornerRadius="4dp"
+                app:cornerRadius="13dp"
                 app:strokeColor="@color/hairline_border"
                 app:strokeWidth="1dp" />
 
-            <TextView
-                android:id="@+id/tvCurrentUrl"
+            <Space
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="8dp"
-                android:layout_weight="1"
-                android:ellipsize="middle"
-                android:fontFamily="monospace"
-                android:singleLine="true"
-                android:text="github.com/codespaces"
-                android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnClosePopup"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="28dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="0dp"
-                android:paddingHorizontal="6dp"
-                android:text="Close Auth"
-                android:textColor="@color/accent_primary"
-                android:textSize="11sp"
-                android:visibility="gone" />
+                android:layout_height="1dp"
+                android:layout_weight="1" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnViewMode"
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"
-                android:layout_height="28dp"
+                android:layout_height="30dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:minWidth="0dp"
@@ -83,22 +75,23 @@
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnReload"
                 style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="28dp"
+                android:layout_width="34dp"
+                android:layout_height="32dp"
+                android:contentDescription="Reload workspace"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:minWidth="0dp"
-                android:paddingHorizontal="6dp"
+                android:paddingHorizontal="0dp"
                 android:text="↻"
                 android:textColor="@color/text_secondary"
-                android:textSize="14sp" />
+                android:textSize="18sp" />
         </LinearLayout>
 
         <View
             android:id="@+id/topBarDivider"
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:background="@color/hairline_border" />
+            android:background="@color/top_bar_divider" />
 
         <ProgressBar
             android:id="@+id/progressLoad"

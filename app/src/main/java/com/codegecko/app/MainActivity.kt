@@ -62,6 +62,7 @@ class MainActivity : AppCompatActivity() {
     private var currentUiScalePercent: Int = 80
     private var systemKeyboardMode: Boolean = false
     private var keyboardHidden: Boolean = false
+    private var currentPageUrl: String = ""
     private var pendingFileCallback: ((List<Uri>) -> Unit)? = null
     private var pendingIntentResultCallback: ((Int, Intent?) -> Unit)? = null
     private var pendingApkInstall: File? = null
@@ -126,7 +127,7 @@ class MainActivity : AppCompatActivity() {
             callbacks = object : GeckoManager.Callbacks {
                 override fun onLocationChanged(url: String) {
                     runOnUiThread {
-                        binding.tvCurrentUrl.text = url.removePrefix("https://")
+                        currentPageUrl = url
                         val linkedEmail = profileManager.state.value.activeProfile.linkedGoogleEmail
                         if (isAuthenticationUrl(url)) {
                             setKeyboardMode(useSystemKeyboard = true)
@@ -158,11 +159,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                override fun onPopupStackChanged(hasPopup: Boolean) {
-                    runOnUiThread {
-                        binding.btnClosePopup.isVisible = hasPopup
-                    }
-                }
+                override fun onPopupStackChanged(hasPopup: Boolean) = Unit
 
                 override fun onFileUploadRequested(mimeTypes: Array<String>, onResult: (List<Uri>) -> Unit) {
                     pendingFileCallback = onResult
@@ -256,13 +253,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupTopBarAndToolbar() {
-        binding.btnProfileMenu.setOnClickListener {
+        val openDrawer = {
             binding.drawerLayout.openDrawer(GravityCompat.START)
         }
-
-        binding.btnClosePopup.setOnClickListener {
-            geckoManager.closeTopPopup()
-        }
+        binding.btnDrawerMenu.setOnClickListener { openDrawer() }
+        binding.btnProfileMenu.setOnClickListener { openDrawer() }
 
         binding.btnViewMode.text = "${currentUiScalePercent}%"
         binding.btnViewMode.setOnClickListener {
@@ -445,7 +440,7 @@ class MainActivity : AppCompatActivity() {
                 val opening = !binding.copilotPanel.isVisible
                 binding.copilotPanel.isVisible = opening
                 if (opening) {
-                    binding.copilotPanel.setActiveFile(binding.tvCurrentUrl.text.toString())
+                    binding.copilotPanel.setActiveFile(currentPageUrl)
                     setKeyboardMode(useSystemKeyboard = true)
                     binding.copilotPanel.focusPrompt()
                 }

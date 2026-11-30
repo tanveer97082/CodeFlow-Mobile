@@ -313,6 +313,7 @@ class GeckoManager(
                 session: GeckoSession,
                 request: GeckoSession.NavigationDelegate.LoadRequest
             ): GeckoResult<AllowOrDeny> {
+                session.settings.viewportMode = viewportModeForUrl(request.uri)
                 // Dynamically ensure Google OAuth endpoints receive a clean standard Desktop UA
                 // so accounts.google.com never returns 403 disallowed_useragent.
                 val targetUa = if (isGoogleOAuthUri(request.uri)) {
@@ -349,10 +350,17 @@ class GeckoManager(
         val uri = Uri.parse(url)
         val host = uri.host.orEmpty().lowercase()
         val path = uri.path.orEmpty().lowercase()
+        val authPaths = listOf("/login", "/sessions", "/signup")
         val isLoginPage = host == "accounts.google.com" ||
-            (host == "github.com" && path.startsWith("/login"))
+            (host == "github.com" && authPaths.any { path == it || path.startsWith("$it/") })
+        val isWorkspace = (host == "github.com" && path.startsWith("/codespaces")) ||
+            host == "github.dev" ||
+            host.endsWith(".github.dev") ||
+            host.endsWith(".app.github.dev")
         return if (isLoginPage) {
             GeckoSessionSettings.VIEWPORT_MODE_MOBILE
+        } else if (isWorkspace) {
+            GeckoSessionSettings.VIEWPORT_MODE_DESKTOP
         } else {
             GeckoSessionSettings.VIEWPORT_MODE_DESKTOP
         }
