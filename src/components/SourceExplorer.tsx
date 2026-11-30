@@ -100,7 +100,7 @@ export function SourceExplorer({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search Kotlin, Gradle, XML..."
-              className="h-9 w-full rounded-md border border-[#262626] bg-black pl-9 pr-3 text-xs text-white placeholder-[#737373] focus:border-[#FF4D00] focus:outline-none"
+              className="h-9 w-full rounded-md border border-[#262626] bg-black pl-9 pr-3 text-xs text-white placeholder-[#737373] focus:border-[#007ACC] focus:outline-none"
             />
           </div>
 
@@ -137,7 +137,7 @@ export function SourceExplorer({
                   setSearchQuery('');
                   setCategoryFilter('all');
                 }}
-                className="mt-2 text-xs font-medium text-[#FF4D00] hover:underline cursor-pointer"
+                className="mt-2 text-xs font-medium text-[#007ACC] hover:underline cursor-pointer"
               >
                 Reset filters
               </button>
@@ -162,7 +162,7 @@ export function SourceExplorer({
                     >
                       <FileCode2
                         className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
-                          isSelected ? 'text-[#FF4D00]' : 'text-[#525252] group-hover:text-[#A3A3A3]'
+                          isSelected ? 'text-[#007ACC]' : 'text-[#525252] group-hover:text-[#A3A3A3]'
                         }`}
                         aria-hidden="true"
                       />
@@ -203,7 +203,7 @@ export function SourceExplorer({
                 type="text"
                 value={config.githubOwner}
                 onChange={(e) => onUpdateConfig({ githubOwner: e.target.value })}
-                className="mt-1 h-7.5 w-full rounded border border-[#262626] bg-black px-2 font-mono text-xs text-white focus:border-[#FF4D00] focus:outline-none"
+                className="mt-1 h-7.5 w-full rounded border border-[#262626] bg-black px-2 font-mono text-xs text-white focus:border-[#007ACC] focus:outline-none"
               />
             </div>
             <div>
@@ -218,7 +218,7 @@ export function SourceExplorer({
                 type="text"
                 value={config.githubRepo}
                 onChange={(e) => onUpdateConfig({ githubRepo: e.target.value })}
-                className="mt-1 h-7.5 w-full rounded border border-[#262626] bg-black px-2 font-mono text-xs text-white focus:border-[#FF4D00] focus:outline-none"
+                className="mt-1 h-7.5 w-full rounded border border-[#262626] bg-black px-2 font-mono text-xs text-white focus:border-[#007ACC] focus:outline-none"
               />
             </div>
           </div>
@@ -234,7 +234,7 @@ export function SourceExplorer({
               type="text"
               value={config.googleWebClientId}
               onChange={(e) => onUpdateConfig({ googleWebClientId: e.target.value })}
-              className="mt-1 h-7.5 w-full rounded border border-[#262626] bg-black px-2 font-mono text-[11px] text-white focus:border-[#FF4D00] focus:outline-none"
+              className="mt-1 h-7.5 w-full rounded border border-[#262626] bg-black px-2 font-mono text-[11px] text-white focus:border-[#007ACC] focus:outline-none"
             />
           </div>
         </div>
@@ -274,7 +274,7 @@ export function SourceExplorer({
               onClick={() => setShowFolderTree((prev) => !prev)}
               className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                 showFolderTree
-                  ? 'border-[#FF4D00] bg-[#FF4D00] text-black'
+                  ? 'border-[#007ACC] bg-[#007ACC] text-black'
                   : 'border-[#262626] bg-black text-white hover:border-white'
               }`}
             >

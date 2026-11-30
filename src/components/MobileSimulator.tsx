@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardPaste,
@@ -6,7 +6,9 @@ import {
   Fingerprint,
   Keyboard,
   KeyRound,
+  Maximize2,
   Menu,
+  Minimize2,
   Pencil,
   Plus,
   RefreshCw,
@@ -17,10 +19,11 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
+import { CopilotAgentPanel } from './CopilotAgentPanel';
+import { WorkspaceSplitter } from './WorkspaceSplitter';
 import {
   addSimulatedProfile,
   createInitialSimulatorState,
-  cycleModifier,
   cycleViewMode,
   deleteSimulatedProfile,
   dispatchToolbarKey,
@@ -38,6 +41,52 @@ interface MobileSimulatorProps {
   config: ProjectConfig;
 }
 
+interface WorkspaceLayout {
+  explorerWidth: number;
+  agentWidth: number;
+  terminalHeight: number;
+  partition: 'single' | 'right' | 'down' | 'grid';
+  explorerOpen: boolean;
+  maximized: 'editor' | 'explorer' | 'terminal' | 'agent' | null;
+}
+
+const DEFAULT_WORKSPACE_LAYOUT: WorkspaceLayout = {
+  explorerWidth: 22,
+  agentWidth: 48,
+  terminalHeight: 28,
+  partition: 'single',
+  explorerOpen: true,
+  maximized: null,
+};
+
+const WORKSPACE_LAYOUT_STORAGE_KEY = 'codegecko-workspace-layouts-v1';
+
+function loadWorkspaceLayouts(): Record<string, WorkspaceLayout> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const stored = window.localStorage.getItem(WORKSPACE_LAYOUT_STORAGE_KEY);
+    if (!stored) return {};
+    const parsed: unknown = JSON.parse(stored);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).flatMap(([contextId, value]) => {
+        if (!value || typeof value !== 'object') return [];
+        const layout = value as Partial<WorkspaceLayout>;
+        return [[contextId, {
+          ...DEFAULT_WORKSPACE_LAYOUT,
+          ...layout,
+          explorerWidth: Math.max(12, Math.min(50, Number(layout.explorerWidth) || DEFAULT_WORKSPACE_LAYOUT.explorerWidth)),
+          agentWidth: Math.max(28, Math.min(65, Number(layout.agentWidth) || DEFAULT_WORKSPACE_LAYOUT.agentWidth)),
+          terminalHeight: Math.max(16, Math.min(65, Number(layout.terminalHeight) || DEFAULT_WORKSPACE_LAYOUT.terminalHeight)),
+        }]];
+      })
+    );
+  } catch (error) {
+    console.warn('Unable to restore workspace layouts from local storage.', error);
+    return {};
+  }
+}
+
 const SYMBOLS: { label: string; code: string; keyCode: number }[] = [
   { label: '{', code: 'BracketLeft', keyCode: 219 },
   { label: '}', code: 'BracketRight', keyCode: 221 },
@@ -46,7 +95,17 @@ const SYMBOLS: { label: string; code: string; keyCode: number }[] = [
   { label: '(', code: 'Digit9', keyCode: 57 },
   { label: ')', code: 'Digit0', keyCode: 48 },
   { label: ';', code: 'Semicolon', keyCode: 186 },
+  { label: ':', code: 'Semicolon', keyCode: 186 },
+  { label: '"', code: 'Quote', keyCode: 222 },
+  { label: "'", code: 'Quote', keyCode: 222 },
   { label: '/', code: 'Slash', keyCode: 191 },
+  { label: '\\', code: 'Backslash', keyCode: 220 },
+  { label: '<', code: 'Comma', keyCode: 188 },
+  { label: '>', code: 'Period', keyCode: 190 },
+  { label: '-', code: 'Minus', keyCode: 189 },
+  { label: '_', code: 'Minus', keyCode: 189 },
+  { label: '=', code: 'Equal', keyCode: 187 },
+  { label: '+', code: 'Equal', keyCode: 187 },
 ];
 
 export function MobileSimulator({ config }: MobileSimulatorProps) {
@@ -60,8 +119,145 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
   const [downloadPercent, setDownloadPercent] = useState(0);
   const [googlePickerOpen, setGooglePickerOpen] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
+  const [keyboardMode, setKeyboardMode] = useState<'code' | 'system'>('code');
+  const [keyboardCollapsed, setKeyboardCollapsed] = useState(false);
+  const [symbolLayer, setSymbolLayer] = useState(0);
+  const [workspaceLayouts, setWorkspaceLayouts] = useState<Record<string, WorkspaceLayout>>(loadWorkspaceLayouts);
+  const [drawerSections, setDrawerSections] = useState({ repos: false, scale: false, containers: true });
+  const [uiScale, setUiScale] = useState(80);
+  const [repoInput, setRepoInput] = useState('');
+  const modifierTapTimes = useRef<Record<string, number>>({});
 
   const activeProfile = getActiveProfile(sim);
+  const workspaceLayout = workspaceLayouts[activeProfile.contextId] ?? DEFAULT_WORKSPACE_LAYOUT;
+  const updateWorkspaceLayout = (patch: Partial<WorkspaceLayout>) => {
+    setWorkspaceLayouts((current) => ({
+      ...current,
+      [activeProfile.contextId]: { ...workspaceLayout, ...patch },
+    }));
+  };
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(WORKSPACE_LAYOUT_STORAGE_KEY, JSON.stringify(workspaceLayouts));
+    } catch (error) {
+      console.warn('Unable to persist workspace layouts to local storage.', error);
+    }
+  }, [workspaceLayouts]);
+
+  const toggleModifier = (name: string, state: SimulatorState['ctrlState']) => {
+    const now = Date.now();
+    const previousTap = modifierTapTimes.current[name] ?? 0;
+    modifierTapTimes.current[name] = now;
+    const nextState =
+      state === 'locked'
+        ? 'off'
+        : state === 'armed' && now - previousTap <= 350
+          ? 'locked'
+          : 'armed';
+    if (name === 'ctrl') {
+      setSim((prev) => ({ ...prev, ctrlState: nextState }));
+    } else if (name === 'alt') {
+      setSim((prev) => ({ ...prev, altState: nextState }));
+    } else {
+      setSim((prev) => ({ ...prev, shiftState: nextState }));
+    }
+  };
+
+  const dispatchKey = (
+    key: string,
+    code: string,
+    keyCode: number,
+    modifiers: { ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean } = {}
+  ) => {
+    if (
+      sim.copilotChatOpen &&
+      (key === 'Escape' || (modifiers.ctrlKey && modifiers.altKey && key.toLowerCase() === 'i'))
+    ) {
+      updateWorkspaceLayout({ maximized: null });
+    }
+    setSim((prev) => dispatchToolbarKey(prev, { key, code, keyCode, ...modifiers }));
+  };
+
+  const dispatchCharacter = (key: string, code: string, keyCode: number, shifted = false) => {
+    if (sim.ctrlState !== 'off' && key.toLowerCase() === 'i') {
+      setKeyboardMode('system');
+    }
+    setSim((prev) => {
+      const withShift = shifted || prev.shiftState !== 'off';
+      const eventKey = withShift && /^[a-z]$/.test(key) ? key.toUpperCase() : key;
+      return dispatchToolbarKey(prev, {
+        key: eventKey,
+        code,
+        keyCode,
+        shiftKey: withShift,
+      });
+    });
+  };
+
+  const handleToolbarAction = (action: string) => {
+    const shortcuts: Record<string, { key: string; code: string; keyCode: number; ctrlKey?: boolean; shiftKey?: boolean }> = {
+      'layout-split-right': { key: '\\', code: 'Backslash', keyCode: 220, ctrlKey: true },
+      'layout-sidebar': { key: 'b', code: 'KeyB', keyCode: 66, ctrlKey: true },
+      'layout-focus-1': { key: '1', code: 'Digit1', keyCode: 49, ctrlKey: true },
+      'layout-focus-2': { key: '2', code: 'Digit2', keyCode: 50, ctrlKey: true },
+      'layout-focus-3': { key: '3', code: 'Digit3', keyCode: 51, ctrlKey: true },
+      'layout-close': { key: 'w', code: 'KeyW', keyCode: 87, ctrlKey: true },
+      'terminal-toggle': { key: '`', code: 'Backquote', keyCode: 192, ctrlKey: true },
+      'terminal-new': { key: '`', code: 'Backquote', keyCode: 192, ctrlKey: true, shiftKey: true },
+      'terminal-split': { key: '5', code: 'Digit5', keyCode: 53, ctrlKey: true, shiftKey: true },
+      'terminal-next': { key: 'PageDown', code: 'PageDown', keyCode: 34, ctrlKey: true },
+      'terminal-previous': { key: 'PageUp', code: 'PageUp', keyCode: 33, ctrlKey: true },
+    };
+
+    if (action === 'layout-single') {
+      updateWorkspaceLayout({ partition: 'single', maximized: null });
+      return;
+    }
+    if (action === 'layout-split-right') updateWorkspaceLayout({ partition: 'right', maximized: null });
+    if (action === 'layout-split-down') updateWorkspaceLayout({ partition: 'down', maximized: null });
+    if (action === 'layout-grid') updateWorkspaceLayout({ partition: 'grid', maximized: null });
+    if (action === 'layout-sidebar') {
+      updateWorkspaceLayout({ explorerOpen: !workspaceLayout.explorerOpen });
+    }
+    if (action === 'layout-close') updateWorkspaceLayout({ partition: 'single', maximized: null });
+    if (action === 'terminal-toggle') {
+      setSim((prev) => ({ ...prev, terminalOpen: !prev.terminalOpen }));
+    }
+    if (action === 'terminal-maximize') {
+      updateWorkspaceLayout({
+        maximized: workspaceLayout.maximized === 'terminal' ? null : 'terminal',
+      });
+    }
+
+    if (action === 'layout-split-down') {
+      setSim((prev) =>
+        dispatchToolbarKey(
+          dispatchToolbarKey(prev, { key: 'k', code: 'KeyK', keyCode: 75, ctrlKey: true }),
+          { key: '\\', code: 'Backslash', keyCode: 220, ctrlKey: true }
+        )
+      );
+      return;
+    }
+
+    if (action === 'layout-single' || action === 'layout-grid' || action === 'terminal-maximize') {
+      const shortcut = shortcuts[action];
+      if (shortcut) setSim((prev) => dispatchToolbarKey(prev, shortcut));
+      return;
+    }
+
+    if (action === 'terminal-profile') {
+      setSim((prev) =>
+        dispatchToolbarKey(prev, { key: 'P', code: 'KeyP', keyCode: 80, ctrlKey: true, shiftKey: true })
+      );
+      return;
+    }
+
+    const shortcut = shortcuts[action];
+    if (shortcut) {
+      setSim((prev) => dispatchToolbarKey(prev, shortcut));
+    }
+  };
 
   useEffect(() => {
     if (updateModal !== 'downloading') return;
@@ -238,18 +434,21 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
           <button
             type="button"
             onClick={() => setGooglePickerOpen(true)}
-            className="inline-flex h-9 items-center gap-2 rounded-md bg-[#FF4D00] px-3 text-xs font-semibold text-black whitespace-nowrap hover:bg-white transition-colors cursor-pointer"
+            className="inline-flex h-9 items-center gap-2 rounded-md bg-[#007ACC] px-3 text-xs font-semibold text-black whitespace-nowrap hover:bg-white transition-colors cursor-pointer"
           >
             <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Pick Google ID</span>
           </button>
           <button
             type="button"
-            onClick={() => setSim((prev) => ({ ...prev, softKeyboardOpen: !prev.softKeyboardOpen }))}
+            onClick={() => {
+              setKeyboardCollapsed((collapsed) => !collapsed);
+              setKeyboardMode('code');
+            }}
             className="inline-flex h-9 items-center gap-2 rounded-md border border-[#262626] bg-[#0B0B0B] px-3 text-xs font-medium text-white whitespace-nowrap hover:border-white transition-colors cursor-pointer"
           >
             <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{sim.softKeyboardOpen ? 'Hide Keyboard' : 'Show Keyboard'}</span>
+            <span>{keyboardCollapsed ? 'Show Keyboard' : 'Hide Keyboard'}</span>
           </button>
           <button
             type="button"
@@ -257,9 +456,9 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
               setDownloadPercent(0);
               setUpdateModal('available');
             }}
-            className="inline-flex h-9 items-center gap-2 rounded-md border border-[#262626] bg-[#0B0B0B] px-3 text-xs font-medium text-white whitespace-nowrap hover:border-[#FF4D00] transition-colors cursor-pointer"
+            className="inline-flex h-9 items-center gap-2 rounded-md border border-[#262626] bg-[#0B0B0B] px-3 text-xs font-medium text-white whitespace-nowrap hover:border-[#007ACC] transition-colors cursor-pointer"
           >
-            <Download className="h-3.5 w-3.5 text-[#FF4D00]" aria-hidden="true" />
+            <Download className="h-3.5 w-3.5 text-[#007ACC]" aria-hidden="true" />
             <span>Test Auto-Update</span>
           </button>
         </div>
@@ -290,9 +489,9 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                   type="button"
                   aria-label="Open Multi-ID Account Switcher"
                   onClick={() => setDrawerOpen(true)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded border border-[#2A2A2A] bg-[#0F0F0F] px-2.5 text-xs font-medium text-white whitespace-nowrap shrink-0 hover:border-[#FF4D00] transition-colors cursor-pointer"
+                  className="inline-flex h-8 items-center gap-1.5 rounded border border-[#2A2A2A] bg-[#0F0F0F] px-2.5 text-xs font-medium text-white whitespace-nowrap shrink-0 hover:border-[#007ACC] transition-colors cursor-pointer"
                 >
-                  <Menu className="h-3.5 w-3.5 text-[#FF4D00]" aria-hidden="true" />
+                  <Menu className="h-3.5 w-3.5 text-[#007ACC]" aria-hidden="true" />
                   <span className="max-w-[96px] truncate">{activeProfile.name}</span>
                 </button>
 
@@ -329,12 +528,12 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
             )}
 
             {/* GeckoView Codespaces Viewport */}
-            <div className="relative flex h-[390px] flex-col bg-[#050505]">
+            <div className="relative flex h-[390px] flex-col bg-[#050505]" style={{ zoom: `${uiScale}%` }}>
               {sim.viewMode === 'fullscreen' && (
                 <button
                   type="button"
                   onClick={() => setSim((prev) => ({ ...prev, viewMode: 'code' }))}
-                  className="absolute right-2.5 top-2.5 z-20 rounded border border-[#2E2E2E] bg-black/90 px-2.5 py-1 text-[11px] font-medium text-white hover:border-[#FF4D00] cursor-pointer"
+                  className="absolute right-2.5 top-2.5 z-20 rounded border border-[#2E2E2E] bg-black/90 px-2.5 py-1 text-[11px] font-medium text-white hover:border-[#007ACC] cursor-pointer"
                 >
                   Exit Full
                 </button>
@@ -342,7 +541,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
 
               {/* Command Palette Overlay (Ctrl+Shift+P) */}
               {sim.commandPaletteOpen && (
-                <div className="absolute inset-x-3 top-3 z-20 rounded-lg border border-[#FF4D00] bg-[#0B0B0B] p-2.5 shadow-xl">
+                <div className="absolute inset-x-3 top-3 z-20 rounded-lg border border-[#007ACC] bg-[#0B0B0B] p-2.5 shadow-xl">
                   <div className="flex items-center justify-between border-b border-[#242424] pb-1.5">
                     <span className="font-mono text-xs text-white">&gt; Command Palette</span>
                     <button
@@ -400,7 +599,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                           onChange={(e) =>
                             setSim((prev) => ({ ...prev, loginEmailInput: e.target.value }))
                           }
-                          className="mt-1 h-8 w-full rounded border border-[#2E2E2E] bg-black px-2.5 font-mono text-xs text-white focus:border-[#FF4D00] focus:outline-none"
+                          className="mt-1 h-8 w-full rounded border border-[#2E2E2E] bg-black px-2.5 font-mono text-xs text-white focus:border-[#007ACC] focus:outline-none"
                         />
                       </div>
 
@@ -417,16 +616,16 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                           value={passwordInput}
                           onChange={(e) => setPasswordInput(e.target.value)}
                           placeholder="Tap Autofill or Passkey below"
-                          className="mt-1 h-8 w-full rounded border border-[#2E2E2E] bg-black px-2.5 font-mono text-xs text-white placeholder-[#555] focus:border-[#FF4D00] focus:outline-none"
+                          className="mt-1 h-8 w-full rounded border border-[#2E2E2E] bg-black px-2.5 font-mono text-xs text-white placeholder-[#555] focus:border-[#007ACC] focus:outline-none"
                         />
                       </div>
 
                       {/* Android Autofill / Google Password Manager Suggestion Bar */}
                       {sim.autofillBannerVisible ? (
-                        <div className="flex items-center justify-between gap-2 rounded border border-[#FF4D00]/70 bg-[#120A07] px-2.5 py-2">
+                        <div className="flex items-center justify-between gap-2 rounded border border-[#007ACC]/70 bg-[#120A07] px-2.5 py-2">
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 text-[11px] font-semibold text-white">
-                              <KeyRound className="h-3.5 w-3.5 text-[#FF4D00] shrink-0" aria-hidden="true" />
+                              <KeyRound className="h-3.5 w-3.5 text-[#007ACC] shrink-0" aria-hidden="true" />
                               <span className="truncate">Google Password Manager</span>
                             </div>
                             <div className="truncate font-mono text-[10px] text-[#A3A3A3]">
@@ -436,7 +635,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                           <button
                             type="button"
                             onClick={handleAutofillCredentials}
-                            className="h-7 shrink-0 rounded bg-[#FF4D00] px-2.5 text-[11px] font-semibold text-black hover:bg-white cursor-pointer"
+                            className="h-7 shrink-0 rounded bg-[#007ACC] px-2.5 text-[11px] font-semibold text-black hover:bg-white cursor-pointer"
                           >
                             Autofill
                           </button>
@@ -458,7 +657,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                           );
                           setSim((prev) => ({ ...prev, authOverlay: 'none' }));
                         }}
-                        className="h-8 w-full rounded bg-white text-xs font-semibold text-black hover:bg-[#FF4D00] transition-colors cursor-pointer"
+                        className="h-8 w-full rounded bg-white text-xs font-semibold text-black hover:bg-[#007ACC] transition-colors cursor-pointer"
                       >
                         Sign in to Codespace
                       </button>
@@ -475,9 +674,9 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                         <button
                           type="button"
                           onClick={handleOpenGoogleOAuthPopup}
-                          className="inline-flex h-8 items-center justify-center gap-1.5 rounded border border-[#2E2E2E] bg-[#111] px-2 text-[11px] font-medium text-white hover:border-[#FF4D00] cursor-pointer"
+                          className="inline-flex h-8 items-center justify-center gap-1.5 rounded border border-[#2E2E2E] bg-[#111] px-2 text-[11px] font-medium text-white hover:border-[#007ACC] cursor-pointer"
                         >
-                          <UserCheck className="h-3.5 w-3.5 text-[#FF4D00]" aria-hidden="true" />
+                          <UserCheck className="h-3.5 w-3.5 text-[#007ACC]" aria-hidden="true" />
                           <span>Continue w/ Google</span>
                         </button>
                       </div>
@@ -520,7 +719,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                         {sim.loginEmailInput || activeProfile.linkedGoogleEmail || 'alex.chen@gmail.com'}
                       </div>
                       <div className="border-t border-[#1E1E1E] pt-2 font-mono text-[10px] leading-4 text-[#8A8A8A]">
-                        <div>onNewSession contextId: <span className="text-[#FF4D00]">{activeProfile.contextId}</span></div>
+                        <div>onNewSession contextId: <span className="text-[#007ACC]">{activeProfile.contextId}</span></div>
                         <div>UA: Mozilla/5.0 (X11; Linux x86_64) Chrome/136.0.0.0</div>
                       </div>
                     </div>
@@ -537,7 +736,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                     <button
                       type="button"
                       onClick={handleCompleteOAuthReturn}
-                      className="h-8 rounded bg-[#FF4D00] px-3 text-xs font-semibold text-black hover:bg-white cursor-pointer"
+                      className="h-8 rounded bg-[#007ACC] px-3 text-xs font-semibold text-black hover:bg-white cursor-pointer"
                     >
                       Continue to Codespace
                     </button>
@@ -550,13 +749,16 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                 <div className="absolute inset-x-3 top-14 z-20 rounded-lg border border-white bg-black p-2.5">
                   <div className="flex items-center justify-between text-xs font-medium text-white">
                     <span className="inline-flex items-center gap-1.5">
-                      <Sparkles className="h-3.5 w-3.5 text-[#FF4D00]" aria-hidden="true" />
+                      <Sparkles className="h-3.5 w-3.5 text-[#007ACC]" aria-hidden="true" />
                       <span>Copilot Inline · {activeProfile.githubUser}</span>
                     </span>
                     <button
                       type="button"
                       aria-label="Close Copilot Inline"
-                      onClick={() => setSim((prev) => ({ ...prev, copilotInlineOpen: false }))}
+                      onClick={() => {
+                        setSim((prev) => ({ ...prev, copilotInlineOpen: false }));
+                        setKeyboardMode('code');
+                      }}
                       className="text-[#A3A3A3] hover:text-white cursor-pointer"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -569,68 +771,224 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
               )}
 
               {/* VS Code Editor Pane (hidden in full Terminal Mode) */}
-              {sim.viewMode !== 'terminal' && (
+              {sim.viewMode !== 'terminal' && workspaceLayout.maximized !== 'terminal' && (
                 <div className="flex flex-1 min-h-0 flex-col">
                   {/* VS Code File Tab Bar */}
+                  {workspaceLayout.maximized !== 'agent' && workspaceLayout.maximized !== 'explorer' && (
                   <div className="flex h-8 items-center justify-between border-b border-[#1E1E1E] bg-[#0B0B0B] px-3 font-mono text-[11px]">
                     <span className="text-white font-medium">{activeProfile.activeFile}</span>
-                    <span className="text-[#737373]">
-                      {activeProfile.githubUser} · Desktop UA
-                    </span>
-                  </div>
-
-                  {/* Monaco Editor Surface */}
-                  <div className="flex flex-1 min-h-0">
-                    <div className="flex-1 overflow-auto p-3 font-mono text-[11.5px] leading-5 text-[#E5E5E5]">
-                      {activeProfile.editorContent.split('\n').map((line, i) => (
-                        <div key={i} className="flex gap-3">
-                          <span className="w-5 select-none text-right text-[#525252] tabular-nums shrink-0">
-                            {i + 1}
-                          </span>
-                          <span className="whitespace-pre">{line || ' '}</span>
-                        </div>
-                      ))}
+                    <div className="flex items-center gap-1">
+                      <span className="text-[#737373]">{activeProfile.githubUser} · Desktop UA</span>
+                      <button
+                        type="button"
+                        aria-label={workspaceLayout.maximized === 'editor' ? 'Restore editor pane' : 'Maximize editor pane'}
+                        onClick={() =>
+                          updateWorkspaceLayout({
+                            maximized: workspaceLayout.maximized === 'editor' ? null : 'editor',
+                          })
+                        }
+                        className="rounded p-1 text-[#8E8E93] hover:bg-[#1E1E1E] hover:text-white"
+                      >
+                        {workspaceLayout.maximized === 'editor' ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+                      </button>
                     </div>
+                  </div>
+                  )}
 
-                    {/* Copilot Chat Sidebar (Ctrl+Alt+I) */}
-                    {sim.copilotChatOpen && (
-                      <div className="w-36 border-l border-[#242424] bg-[#090909] p-2.5 flex flex-col justify-between">
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-[11px] font-semibold text-white">Copilot Chat</span>
-                            <button
-                              type="button"
-                              aria-label="Close Copilot Chat Sidebar"
-                              onClick={() => setSim((prev) => ({ ...prev, copilotChatOpen: false }))}
-                              className="text-[#8A8A8A] hover:text-white cursor-pointer"
-                            >
-                              <X className="h-3 w-3" />
-                            </button>
-                          </div>
-                          <p className="mt-2 text-[10.5px] leading-4 text-[#A3A3A3]">
-                            Context attached: {activeProfile.activeFile}
-                          </p>
+                  <div className="flex flex-1 min-h-0 overflow-hidden">
+                    {workspaceLayout.explorerOpen &&
+                      !sim.copilotChatOpen &&
+                      workspaceLayout.maximized !== 'editor' &&
+                      workspaceLayout.maximized !== 'agent' && (
+                        <>
+                          <aside
+                            className="flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-[#2A2A2A] bg-[#080808]"
+                            style={{ width: workspaceLayout.maximized === 'explorer' ? '100%' : `${workspaceLayout.explorerWidth}%` }}
+                          >
+                            <div className="flex h-7 shrink-0 items-center justify-between border-b border-[#2A2A2A] px-2 text-[9px] font-semibold text-[#D4D4D4]">
+                              <span>EXPLORER</span>
+                              <button
+                                type="button"
+                                aria-label={workspaceLayout.maximized === 'explorer' ? 'Restore Explorer' : 'Maximize Explorer'}
+                                onClick={() =>
+                                  updateWorkspaceLayout({
+                                    maximized: workspaceLayout.maximized === 'explorer' ? null : 'explorer',
+                                  })
+                                }
+                                className="text-[#8E8E93] hover:text-white"
+                              >
+                                {workspaceLayout.maximized === 'explorer' ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+                              </button>
+                            </div>
+                            <div className="space-y-1 overflow-hidden p-1 font-mono text-[8px] text-[#A3A3A3]">
+                              <div className="truncate text-[#D4D4D4]">⌄ {activeProfile.name}</div>
+                              {[activeProfile.activeFile, 'README.md', 'package.json', 'src/'].map((file) => (
+                                <div key={file} className={`truncate pl-2 ${file === activeProfile.activeFile ? 'bg-[#1E1E1E] text-white' : ''}`}>
+                                  {file}
+                                </div>
+                              ))}
+                            </div>
+                          </aside>
+                          {workspaceLayout.maximized !== 'explorer' && (
+                            <WorkspaceSplitter
+                              axis="x"
+                              value={workspaceLayout.explorerWidth}
+                              min={12}
+                              max={50}
+                              onChange={(explorerWidth) => updateWorkspaceLayout({ explorerWidth })}
+                              onReset={() => updateWorkspaceLayout({ explorerWidth: 50 })}
+                            />
+                          )}
+                        </>
+                      )}
+
+                    {workspaceLayout.maximized !== 'agent' && workspaceLayout.maximized !== 'explorer' && (
+                      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+                        <div
+                          className={`grid min-h-0 flex-1 ${
+                            workspaceLayout.partition === 'right'
+                              ? 'grid-cols-2'
+                              : workspaceLayout.partition === 'down'
+                                ? 'grid-rows-2'
+                                : workspaceLayout.partition === 'grid'
+                                  ? 'grid-cols-2 grid-rows-2'
+                                  : 'grid-cols-1'
+                          }`}
+                        >
+                          {Array.from(
+                            { length: workspaceLayout.partition === 'grid' ? 4 : workspaceLayout.partition === 'single' ? 1 : 2 },
+                            (_, paneIndex) => (
+                              <div key={paneIndex} className="flex min-h-0 min-w-0 flex-col border-r border-b border-[#1E1E1E]">
+                                <div className="flex h-6 shrink-0 items-center border-b border-[#1E1E1E] bg-[#090909] px-2 font-mono text-[8px] text-[#8E8E93]">
+                                  {paneIndex === 0 ? activeProfile.activeFile : 'README.md'}
+                                </div>
+                                <div className="min-h-0 flex-1 overflow-auto p-2 font-mono text-[9px] leading-4 text-[#E5E5E5]">
+                                  {activeProfile.editorContent.split('\n').map((line, i) => (
+                                    <div key={i} className="flex gap-2">
+                                      <span className="w-4 shrink-0 select-none text-right tabular-nums text-[#525252]">
+                                        {i + 1}
+                                      </span>
+                                      <span className="whitespace-pre">{line || ' '}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )
+                          )}
                         </div>
-                        <span className="font-mono text-[10px] text-[#FF4D00]">Ctrl+Alt+I</span>
                       </div>
+                    )}
+
+                    {sim.copilotChatOpen &&
+                      workspaceLayout.maximized !== 'explorer' &&
+                      workspaceLayout.maximized !== 'editor' && (
+                      <>
+                        {workspaceLayout.maximized !== 'agent' && workspaceLayout.maximized !== 'editor' && (
+                          <WorkspaceSplitter
+                            axis="x"
+                            value={workspaceLayout.agentWidth}
+                            min={28}
+                            max={65}
+                            onChange={(agentWidth) => updateWorkspaceLayout({ agentWidth })}
+                            onReset={() => updateWorkspaceLayout({ agentWidth: 50 })}
+                          />
+                        )}
+                        <div
+                          className={`min-h-0 min-w-0 ${
+                            workspaceLayout.maximized === 'agent' ? 'flex-1' : 'shrink-0'
+                          }`}
+                          style={workspaceLayout.maximized === 'agent' ? undefined : { flexBasis: `${workspaceLayout.agentWidth}%` }}
+                        >
+                          <CopilotAgentPanel
+                            activeFile={activeProfile.activeFile}
+                            onClose={() => {
+                              setSim((prev) => ({ ...prev, copilotChatOpen: false }));
+                              setKeyboardMode('code');
+                              if (workspaceLayout.maximized === 'agent') {
+                                updateWorkspaceLayout({ maximized: null });
+                              }
+                            }}
+                            onPromptFocus={() => {
+                              setKeyboardMode('system');
+                              setKeyboardCollapsed(false);
+                            }}
+                            onKeep={() => {
+                              setSim((prev) => {
+                                const profile = getActiveProfile(prev);
+                                const suggestion = `${profile.editorContent}\n// Copilot suggestion accepted`;
+                                return {
+                                  ...prev,
+                                  profiles: prev.profiles.map((entry) =>
+                                    entry.id === profile.id
+                                      ? {
+                                          ...entry,
+                                          editorContent: suggestion,
+                                          editorUndoStack: [...entry.editorUndoStack, entry.editorContent].slice(-100),
+                                          editorRedoStack: [],
+                                        }
+                                      : entry
+                                  ),
+                                };
+                              });
+                            }}
+                            onUndo={() => {
+                              dispatchKey('z', 'KeyZ', 90, { ctrlKey: true });
+                            }}
+                            fullscreen={workspaceLayout.maximized === 'agent'}
+                            onFullscreen={() =>
+                              updateWorkspaceLayout({
+                                maximized: workspaceLayout.maximized === 'agent' ? null : 'agent',
+                              })
+                            }
+                          />
+                        </div>
+                      </>
                     )}
                   </div>
                 </div>
               )}
 
               {/* Integrated Terminal Pane */}
-              {(sim.terminalOpen || sim.viewMode === 'terminal') && (
+              {(sim.viewMode === 'terminal' ||
+                workspaceLayout.maximized === 'terminal' ||
+                (sim.terminalOpen && workspaceLayout.maximized === null)) && (
+                <>
+                {sim.viewMode !== 'terminal' && workspaceLayout.maximized !== 'terminal' && (
+                  <WorkspaceSplitter
+                    axis="y"
+                    value={workspaceLayout.terminalHeight}
+                    min={16}
+                    max={65}
+                    onChange={(terminalHeight) => updateWorkspaceLayout({ terminalHeight })}
+                    onReset={() => updateWorkspaceLayout({ terminalHeight: 50 })}
+                  />
+                )}
                 <div
-                  className={`border-t border-[#242424] bg-black p-2.5 font-mono text-[11px] ${
-                    sim.viewMode === 'terminal' ? 'flex-1 overflow-auto' : 'h-28 overflow-auto'
+                  className={`shrink-0 border-t border-[#242424] bg-black p-2.5 font-mono text-[11px] ${
+                    sim.viewMode === 'terminal' || workspaceLayout.maximized === 'terminal' ? 'flex-1 overflow-auto' : 'overflow-auto'
                   }`}
+                  style={sim.viewMode === 'terminal' || workspaceLayout.maximized === 'terminal' ? undefined : { height: `${workspaceLayout.terminalHeight}%` }}
                 >
                   <div className="mb-1 flex items-center justify-between text-[10px] text-[#8A8A8A]">
                     <span className="inline-flex items-center gap-1 text-white">
-                      <Terminal className="h-3 w-3 text-[#FF4D00]" aria-hidden="true" />
+                      <Terminal className="h-3 w-3 text-[#007ACC]" aria-hidden="true" />
                       <span>bash · {activeProfile.contextId}</span>
                     </span>
-                    <span>{sim.viewMode === 'terminal' ? 'Terminal Mode (100vh)' : 'Panel'}</span>
+                    <div className="flex items-center gap-2">
+                      <span>{sim.viewMode === 'terminal' ? 'Terminal Mode (100vh)' : 'Panel'}</span>
+                      <button
+                        type="button"
+                        aria-label={workspaceLayout.maximized === 'terminal' ? 'Restore terminal panel' : 'Maximize terminal panel'}
+                        onClick={() =>
+                          updateWorkspaceLayout({
+                            maximized: workspaceLayout.maximized === 'terminal' ? null : 'terminal',
+                          })
+                        }
+                        className="text-[#8E8E93] hover:text-white"
+                      >
+                        {workspaceLayout.maximized === 'terminal' ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+                      </button>
+                    </div>
                   </div>
                   {activeProfile.terminalLines.map((line, i) => (
                     <div key={i} className="leading-4 text-[#D4D4D4] break-all">
@@ -638,10 +996,11 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                     </div>
                   ))}
                 </div>
+                </>
               )}
 
               {/* VS Code Compact Status Bar (hidden in Full Screen) */}
-              {sim.viewMode !== 'fullscreen' && (
+              {sim.viewMode !== 'fullscreen' && workspaceLayout.maximized === null && (
                 <div className="flex h-5 items-center justify-between border-t border-[#1E1E1E] bg-[#0B0B0B] px-3 font-mono text-[10px] text-[#8A8A8A]">
                   <span>main · Copilot Ready</span>
                   <span>{activeProfile.cookieHash}</span>
@@ -649,93 +1008,122 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
               )}
             </div>
 
-            {/* Native CodingToolbarView pinned directly above Soft Keyboard */}
-            <div className="border-t border-[#262626] bg-black px-1.5 py-1.5">
-              {/* Row 1: One-tap Shortcuts */}
+            {!keyboardCollapsed && (
+              <div className="border-t border-[#262626] bg-black px-1.5 py-1.5">
               <div className="flex items-center gap-1 overflow-x-auto pb-1.5">
+                <select
+                  aria-label="Layouts and partitions"
+                  defaultValue=""
+                  onChange={(event) => {
+                    if (event.currentTarget.value) handleToolbarAction(event.currentTarget.value);
+                    event.currentTarget.value = '';
+                  }}
+                  className="h-8 min-w-[92px] rounded border border-[#262626] bg-[#141414] px-1.5 font-mono text-[10px] text-[#007ACC] shrink-0"
+                >
+                  <option value="" disabled>Layouts ▾</option>
+                  <option value="layout-single">Single Editor</option>
+                  <option value="layout-split-right">Split Right · Ctrl+\</option>
+                  <option value="layout-split-down">Split Down · Ctrl+K Ctrl+\</option>
+                  <option value="layout-grid">Grid / 2x2</option>
+                  <option value="layout-sidebar">Toggle Explorer · Ctrl+B</option>
+                  <option value="layout-focus-1">Focus Partition 1 · Ctrl+1</option>
+                  <option value="layout-focus-2">Focus Partition 2 · Ctrl+2</option>
+                  <option value="layout-focus-3">Focus Partition 3 · Ctrl+3</option>
+                  <option value="layout-close">Close Partition · Ctrl+W</option>
+                </select>
+                <select
+                  aria-label="Terminal actions"
+                  defaultValue=""
+                  onChange={(event) => {
+                    if (event.currentTarget.value) handleToolbarAction(event.currentTarget.value);
+                    event.currentTarget.value = '';
+                  }}
+                  className="h-8 min-w-[88px] rounded border border-[#262626] bg-[#141414] px-1.5 font-mono text-[10px] text-white shrink-0"
+                >
+                  <option value="" disabled>Terminal ▾</option>
+                  <option value="terminal-toggle">Toggle · Ctrl+`</option>
+                  <option value="terminal-new">New · Ctrl+Shift+`</option>
+                  <option value="terminal-split">Split · Ctrl+Shift+5</option>
+                  <option value="terminal-maximize">Maximize / Restore</option>
+                  <option value="terminal-next">Next Instance</option>
+                  <option value="terminal-previous">Previous Instance</option>
+                  <option value="terminal-profile">Select Shell Profile</option>
+                </select>
+                {[
+                  ['Cut', 'x', 'KeyX', 88],
+                  ['Copy', 'c', 'KeyC', 67],
+                  ['Undo', 'z', 'KeyZ', 90],
+                  ['Redo', 'y', 'KeyY', 89],
+                ].map(([label, key, code, keyCode]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => dispatchKey(String(key), String(code), Number(keyCode), { ctrlKey: true })}
+                    className="h-8 rounded border border-[#262626] bg-[#141414] px-2 font-mono text-[10px] text-white shrink-0 hover:border-white cursor-pointer"
+                  >
+                    {label}
+                  </button>
+                ))}
                 <button
                   type="button"
-                  onClick={() =>
-                    setSim((prev) =>
-                      dispatchToolbarKey(prev, {
-                        key: 'P',
-                        code: 'KeyP',
-                        keyCode: 80,
-                        ctrlKey: true,
-                        shiftKey: true,
-                      })
-                    )
-                  }
-                  className="h-8 rounded border border-[#262626] bg-[#141414] px-2.5 font-mono text-[11px] font-medium text-[#FF4D00] whitespace-nowrap shrink-0 hover:border-[#FF4D00] cursor-pointer"
+                  onClick={() => setSim((prev) => pasteClipboardIntoActive(prev))}
+                  className="h-8 rounded border border-[#262626] bg-[#141414] px-2 font-mono text-[10px] text-white shrink-0 hover:border-white cursor-pointer"
                 >
-                  Cmd Palette
+                  Paste
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    setSim((prev) =>
-                      dispatchToolbarKey(prev, {
-                        key: '`',
-                        code: 'Backquote',
-                        keyCode: 192,
-                        ctrlKey: true,
-                      })
-                    )
-                  }
-                  className="h-8 rounded border border-[#262626] bg-[#141414] px-2.5 font-mono text-[11px] text-white whitespace-nowrap shrink-0 hover:border-white cursor-pointer"
+                  onClick={() => dispatchKey('P', 'KeyP', 80, { ctrlKey: true, shiftKey: true })}
+                  className="h-8 rounded border border-[#262626] bg-[#141414] px-2 font-mono text-[10px] text-[#007ACC] shrink-0 cursor-pointer"
                 >
-                  Terminal
+                  Palette
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    setSim((prev) =>
-                      dispatchToolbarKey(prev, {
-                        key: 'i',
-                        code: 'KeyI',
-                        keyCode: 73,
-                        ctrlKey: true,
-                      })
-                    )
-                  }
-                  className="h-8 rounded border border-[#262626] bg-[#141414] px-2.5 font-mono text-[11px] font-medium text-[#FF4D00] whitespace-nowrap shrink-0 hover:border-[#FF4D00] cursor-pointer"
+                  onClick={() => {
+                    dispatchKey('i', 'KeyI', 73, { ctrlKey: true });
+                    setKeyboardMode('system');
+                  }}
+                  className="h-8 rounded border border-[#262626] bg-[#141414] px-2 font-mono text-[10px] text-white shrink-0 cursor-pointer"
                 >
                   Copilot
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    setSim((prev) =>
-                      dispatchToolbarKey(prev, {
-                        key: 'i',
-                        code: 'KeyI',
-                        keyCode: 73,
-                        ctrlKey: true,
-                        altKey: true,
-                      })
-                    )
-                  }
-                  className="h-8 rounded border border-[#262626] bg-[#141414] px-2.5 font-mono text-[11px] text-white whitespace-nowrap shrink-0 hover:border-white cursor-pointer"
+                  onClick={() => {
+                    dispatchKey('i', 'KeyI', 73, { ctrlKey: true, altKey: true });
+                    setKeyboardMode('system');
+                  }}
+                  className="h-8 rounded border border-[#262626] bg-[#141414] px-2 font-mono text-[10px] text-white shrink-0 cursor-pointer"
                 >
                   Chat
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSim((prev) => pasteClipboardIntoActive(prev))}
-                  className="h-8 rounded border border-[#262626] bg-[#141414] px-2.5 font-mono text-[11px] text-white whitespace-nowrap shrink-0 hover:border-white cursor-pointer"
+                  onClick={() => setKeyboardMode((mode) => mode === 'code' ? 'system' : 'code')}
+                  className="h-8 rounded border border-[#007ACC] bg-[#141414] px-2 font-mono text-[10px] text-[#007ACC] whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Paste
+                  ⌨ {keyboardMode === 'code' ? 'Sys' : 'Code'}
                 </button>
-              </div>
+                <button
+                  type="button"
+                  aria-label="Hide keyboard"
+                  onClick={() => setKeyboardCollapsed(true)}
+                  className="sticky right-0 h-8 w-8 rounded border border-[#262626] bg-[#141414] font-mono text-lg text-white shrink-0 cursor-pointer"
+                >
+                  ⌄
+                </button>
+                </div>
 
               {/* Row 2: Modifiers, Esc, Tab, Arrows, Coding Symbols */}
+                {keyboardMode === 'code' && (
               <div className="flex items-center gap-1 overflow-x-auto">
                 <button
                   type="button"
-                  onClick={() => setSim((prev) => ({ ...prev, ctrlState: cycleModifier(prev.ctrlState) }))}
+                  onClick={() => toggleModifier('ctrl', sim.ctrlState)}
                   className={`h-8 min-w-[40px] rounded px-2 font-mono text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                     sim.ctrlState !== 'off'
-                      ? 'bg-[#FF4D00] text-black'
+                      ? 'bg-[#007ACC] text-black'
                       : 'border border-[#262626] bg-[#141414] text-white'
                   }`}
                 >
@@ -743,14 +1131,25 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSim((prev) => ({ ...prev, altState: cycleModifier(prev.altState) }))}
+                  onClick={() => toggleModifier('alt', sim.altState)}
                   className={`h-8 min-w-[40px] rounded px-2 font-mono text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                     sim.altState !== 'off'
-                      ? 'bg-[#FF4D00] text-black'
+                      ? 'bg-[#007ACC] text-black'
                       : 'border border-[#262626] bg-[#141414] text-white'
                   }`}
                 >
                   {sim.altState === 'locked' ? 'Alt*' : 'Alt'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleModifier('shift', sim.shiftState)}
+                  className={`h-8 min-w-[44px] rounded px-2 font-mono text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                    sim.shiftState !== 'off'
+                      ? 'bg-[#007ACC] text-black'
+                      : 'border border-[#262626] bg-[#141414] text-white'
+                  }`}
+                >
+                  {sim.shiftState === 'locked' ? 'Shift*' : 'Shift'}
                 </button>
                 <button
                   type="button"
@@ -820,112 +1219,280 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                   </button>
                 ))}
               </div>
+              )}
             </div>
+            )}
 
-            {/* Simulated Android Soft Keyboard (IME) */}
-            {sim.softKeyboardOpen && (
-              <div className="border-t border-[#1C1C1C] bg-[#0B0B0B] px-2 py-2.5 select-none">
-                <div className="grid grid-cols-10 gap-1 mb-1">
-                  {'qwertyuiop'.split('').map((k) => (
+            {!keyboardCollapsed && keyboardMode === 'code' && (
+              <div className="border-t border-[#1C1C1C] bg-[#0B0B0B] px-1.5 py-1.5 select-none">
+                <div className="mb-1 flex gap-1">
+                  {'1234567890'.split('').map((digit, index) => {
+                    const symbols = symbolLayer === 1 ? '!@#$%^&*()' : '-_=+|~[]{}';
+                    const label = symbolLayer === 0 ? digit : symbols[index];
+                    return (
+                      <button
+                        key={digit}
+                        type="button"
+                        onClick={() =>
+                          dispatchCharacter(
+                            label,
+                            `Digit${digit}`,
+                            digit.charCodeAt(0),
+                            symbolLayer === 1 || '_+|~{}'.includes(label)
+                          )
+                        }
+                        className="h-8 min-w-0 flex-1 rounded bg-[#1A1A1A] font-mono text-[11px] text-white hover:bg-[#2A2A2A] cursor-pointer"
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    aria-label="Toggle number and symbol layer"
+                    onClick={() => setSymbolLayer((layer) => (layer + 1) % 3)}
+                    className="h-8 rounded bg-[#262626] px-1.5 font-mono text-[9px] text-[#007ACC] cursor-pointer"
+                  >
+                    {symbolLayer === 0 ? '!@#' : symbolLayer === 1 ? '-=+' : '123'}
+                  </button>
+                </div>
+                <div className="mb-1 flex gap-1">
+                  {'qwertyuiop'.split('').map((key) => (
                     <button
-                      key={k}
+                      key={key}
                       type="button"
-                      onClick={() =>
-                        setSim((prev) =>
-                          dispatchToolbarKey(prev, {
-                            key: k,
-                            code: `Key${k.toUpperCase()}`,
-                            keyCode: k.toUpperCase().charCodeAt(0),
-                          })
-                        )
-                      }
-                      className="h-8 rounded bg-[#1A1A1A] font-mono text-xs text-white hover:bg-[#2A2A2A] cursor-pointer"
+                      onClick={() => dispatchCharacter(key, `Key${key.toUpperCase()}`, key.toUpperCase().charCodeAt(0))}
+                      className="h-8 min-w-0 flex-1 rounded bg-[#1A1A1A] font-mono text-[11px] text-white hover:bg-[#2A2A2A] cursor-pointer"
                     >
-                      {k}
+                      {sim.shiftState !== 'off' ? key.toUpperCase() : key}
+                    </button>
+                  ))}
+                  {['[', ']'].map((key, index) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => dispatchCharacter(key, index === 0 ? 'BracketLeft' : 'BracketRight', index === 0 ? 219 : 221)}
+                      className="h-8 rounded bg-[#1A1A1A] px-1.5 font-mono text-[11px] text-white cursor-pointer"
+                    >
+                      {key}
                     </button>
                   ))}
                 </div>
-                <div className="grid grid-cols-9 gap-1 px-3 mb-1">
-                  {'asdfghjkl'.split('').map((k) => (
+                <div className="mb-1 flex gap-1">
+                  <button
+                    type="button"
+                    onClick={() => toggleModifier('shift', sim.shiftState)}
+                    className={`h-8 rounded px-2 font-mono text-[10px] ${sim.shiftState !== 'off' ? 'bg-[#007ACC] text-black' : 'bg-[#262626] text-white'} cursor-pointer`}
+                  >
+                    {sim.shiftState === 'locked' ? 'Shift*' : 'Shift'}
+                  </button>
+                  {'asdfghjkl'.split('').map((key) => (
                     <button
-                      key={k}
+                      key={key}
                       type="button"
-                      onClick={() =>
-                        setSim((prev) =>
-                          dispatchToolbarKey(prev, {
-                            key: k,
-                            code: `Key${k.toUpperCase()}`,
-                            keyCode: k.toUpperCase().charCodeAt(0),
-                          })
-                        )
-                      }
-                      className="h-8 rounded bg-[#1A1A1A] font-mono text-xs text-white hover:bg-[#2A2A2A] cursor-pointer"
+                      onClick={() => dispatchCharacter(key, `Key${key.toUpperCase()}`, key.toUpperCase().charCodeAt(0))}
+                      className="h-8 min-w-0 flex-1 rounded bg-[#1A1A1A] font-mono text-[11px] text-white cursor-pointer"
                     >
-                      {k}
+                      {sim.shiftState !== 'off' ? key.toUpperCase() : key}
                     </button>
                   ))}
+                  <button type="button" onClick={() => dispatchKey('Enter', 'Enter', 13)} className="h-8 rounded bg-[#262626] px-1.5 font-mono text-[10px] text-white cursor-pointer">↵</button>
                 </div>
-                <div className="flex items-center justify-center gap-1.5 px-6">
+                <div className="flex gap-1 overflow-x-auto">
                   <button
                     type="button"
-                    onClick={() =>
-                      setSim((prev) =>
-                        dispatchToolbarKey(prev, { key: ' ', code: 'Space', keyCode: 32 })
-                      )
-                    }
-                    className="h-8 flex-1 rounded bg-[#1A1A1A] text-[11px] text-[#A3A3A3] hover:bg-[#2A2A2A] cursor-pointer"
+                    onClick={() => toggleModifier('shift', sim.shiftState)}
+                    className={`h-8 rounded px-2 font-mono text-[10px] ${sim.shiftState !== 'off' ? 'bg-[#007ACC] text-black' : 'bg-[#262626] text-white'} cursor-pointer`}
                   >
-                    space
+                    {sim.shiftState === 'locked' ? 'Shift*' : 'Shift'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSim((prev) =>
-                        dispatchToolbarKey(prev, { key: 'Enter', code: 'Enter', keyCode: 13 })
-                      )
-                    }
-                    className="h-8 rounded bg-white px-4 text-[11px] font-semibold text-black hover:bg-[#FF4D00] cursor-pointer"
-                  >
-                    return
-                  </button>
+                  {'zxcvbnm'.split('').map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => dispatchCharacter(key, `Key${key.toUpperCase()}`, key.toUpperCase().charCodeAt(0))}
+                      className="h-8 min-w-[25px] rounded bg-[#1A1A1A] px-1 font-mono text-[11px] text-white cursor-pointer"
+                    >
+                      {sim.shiftState !== 'off' ? key.toUpperCase() : key}
+                    </button>
+                  ))}
+                  {SYMBOLS.map((symbol) => (
+                    <button
+                      key={symbol.label}
+                      type="button"
+                      onClick={() => dispatchCharacter(symbol.label, symbol.code, symbol.keyCode, '{[(:"<>_+'.includes(symbol.label))}
+                      className="h-8 min-w-[25px] rounded bg-[#1A1A1A] px-1 font-mono text-[11px] text-white cursor-pointer"
+                    >
+                      {symbol.label}
+                    </button>
+                  ))}
+                  <button type="button" onClick={() => dispatchKey('Backspace', 'Backspace', 8)} className="h-8 rounded bg-[#262626] px-2 font-mono text-xs text-white cursor-pointer">⌫</button>
+                  <button type="button" onClick={() => dispatchKey(' ', 'Space', 32)} className="h-8 min-w-[70px] rounded bg-[#1A1A1A] px-2 font-mono text-[10px] text-white cursor-pointer">Space</button>
+                  <button type="button" onClick={() => dispatchKey('Enter', 'Enter', 13)} className="h-8 rounded bg-white px-2 font-mono text-[10px] font-semibold text-black cursor-pointer">Return</button>
                 </div>
               </div>
+            )}
+
+            {!keyboardCollapsed && keyboardMode === 'system' && (
+              <div className="border-t border-[#1C1C1C] bg-[#0B0B0B] px-2 py-2.5 select-none">
+                <div className="mb-1 text-center font-mono text-[9px] text-[#8A8A8A]">Android system IME · swipe / voice input</div>
+                {['qwertyuiop', 'asdfghjkl', 'zxcvbnm'].map((row, rowIndex) => (
+                  <div key={row} className="mb-1 flex justify-center gap-1">
+                    {row.split('').map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => dispatchCharacter(key, `Key${key.toUpperCase()}`, key.toUpperCase().charCodeAt(0))}
+                        className="h-8 min-w-[25px] flex-1 rounded bg-[#1A1A1A] font-mono text-[11px] text-white cursor-pointer"
+                      >
+                        {key}
+                      </button>
+                    ))}
+                    {rowIndex === 2 && (
+                      <>
+                        <button type="button" onClick={() => dispatchKey(' ', 'Space', 32)} className="h-8 min-w-[70px] rounded bg-[#1A1A1A] px-2 font-mono text-[10px] text-white cursor-pointer">Space</button>
+                        <button type="button" onClick={() => dispatchKey('Enter', 'Enter', 13)} className="h-8 rounded bg-white px-2 font-mono text-[10px] text-black cursor-pointer">Return</button>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {keyboardCollapsed && (
+              <button
+                type="button"
+                aria-label="Show coding keyboard"
+                onClick={() => {
+                  setKeyboardMode('code');
+                  setKeyboardCollapsed(false);
+                }}
+                className="absolute bottom-2 right-2 z-20 rounded-full border border-[#007ACC] bg-[#141414] px-3 py-1 font-mono text-[11px] text-[#007ACC] shadow-lg cursor-pointer"
+              >
+                ⌃ Show Keyboard
+              </button>
             )}
 
             {/* Slide-Out Multi-ID Account Switcher Drawer */}
             {drawerOpen && (
               <div className="absolute inset-0 z-30 flex bg-black/75">
-                <div className="flex h-full w-[82%] flex-col border-r border-[#262626] bg-[#0A0A0A] p-4">
+                <div className="flex h-full w-[75%] max-w-[280px] flex-col border-r border-[#262626] bg-[#0A0A0A] p-2.5">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h2 className="font-display text-base font-bold text-white">
-                        GitHub Containers
+                      <h2 className="font-display text-sm font-bold text-white">
+                        Workspace
                       </h2>
-                      <p className="text-[11px] text-[#8A8A8A]">
-                        Isolated GeckoView contextId storage
+                      <p className="text-[9px] text-[#8A8A8A]">
+                        {activeProfile.contextId}
                       </p>
                     </div>
                     <button
                       type="button"
                       aria-label="Close Account Drawer"
                       onClick={() => setDrawerOpen(false)}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded text-[#A3A3A3] hover:bg-[#1A1A1A] hover:text-white cursor-pointer"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded text-[#A3A3A3] hover:bg-[#1A1A1A] hover:text-white cursor-pointer"
                     >
                       <X className="h-4 w-4" />
                     </button>
                   </div>
 
-                  <div className="mt-4 flex-1 space-y-2 overflow-y-auto">
-                    {sim.profiles.map((profile) => {
+                  <div className="mt-2 flex-1 space-y-1 overflow-y-auto">
+                    <section className="border-b border-[#242424] pb-1">
+                      <button
+                        type="button"
+                        aria-expanded={drawerSections.repos}
+                        onClick={() => setDrawerSections((current) => ({ ...current, repos: !current.repos }))}
+                        className="flex h-7 w-full items-center justify-between px-1 text-left font-mono text-[10px] font-semibold text-[#D4D4D4]"
+                      >
+                        <span>Repos &amp; Codespaces</span>
+                        <span>{drawerSections.repos ? '⌄' : '›'}</span>
+                      </button>
+                      {drawerSections.repos && (
+                        <div className="space-y-1 px-1 pb-1">
+                          <input
+                            value={repoInput}
+                            onChange={(event) => setRepoInput(event.currentTarget.value)}
+                            aria-label="Repository or Codespace"
+                            placeholder="owner/repository"
+                            className="h-7 w-full rounded border border-[#2A2A2A] bg-black px-2 font-mono text-[10px] text-white placeholder:text-[#737373]"
+                          />
+                          <div className="flex gap-1">
+                            {['github.dev', 'Codespace'].map((target) => (
+                              <button
+                                key={target}
+                                type="button"
+                                onClick={() => {
+                                  const repo = repoInput.trim().replace(/^https?:\/\//, '').replace(/\/$/, '');
+                                  if (!repo) return;
+                                  setSim((prev) => ({
+                                    ...prev,
+                                    profiles: prev.profiles.map((profile) =>
+                                      profile.id === prev.activeProfileId
+                                        ? { ...profile, codespaceUrl: target === 'github.dev' ? `${repo}.github.dev` : `${repo}.app.github.dev` }
+                                        : profile
+                                    ),
+                                  }));
+                                  setDrawerOpen(false);
+                                }}
+                                className="h-6 flex-1 rounded border border-[#2A2A2A] bg-[#141414] text-[9px] text-[#D4D4D4]"
+                              >
+                                {target}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </section>
+
+                    <section className="border-b border-[#242424] pb-1">
+                      <button
+                        type="button"
+                        aria-expanded={drawerSections.scale}
+                        onClick={() => setDrawerSections((current) => ({ ...current, scale: !current.scale }))}
+                        className="flex h-7 w-full items-center justify-between px-1 text-left font-mono text-[10px] font-semibold text-[#D4D4D4]"
+                      >
+                        <span>Desktop Scale · {uiScale}%</span>
+                        <span>{drawerSections.scale ? '⌄' : '›'}</span>
+                      </button>
+                      {drawerSections.scale && (
+                        <div className="flex gap-1 px-1 pb-1">
+                          {[65, 75, 85, 100].map((scale) => (
+                            <button
+                              key={scale}
+                              type="button"
+                              aria-pressed={uiScale === scale}
+                              onClick={() => setUiScale(scale)}
+                              className={`h-6 flex-1 rounded border text-[9px] ${
+                                uiScale === scale ? 'border-[#007ACC] text-[#007ACC]' : 'border-[#2A2A2A] text-[#A3A3A3]'
+                              }`}
+                            >
+                              {scale}%
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+
+                    <section>
+                      <button
+                        type="button"
+                        aria-expanded={drawerSections.containers}
+                        onClick={() => setDrawerSections((current) => ({ ...current, containers: !current.containers }))}
+                        className="flex h-7 w-full items-center justify-between px-1 text-left font-mono text-[10px] font-semibold text-[#D4D4D4]"
+                      >
+                        <span>Multi-ID Containers ({sim.profiles.length})</span>
+                        <span>{drawerSections.containers ? '⌄' : '›'}</span>
+                      </button>
+                    </section>
+
+                    {drawerSections.containers && sim.profiles.map((profile) => {
                       const isActive = profile.id === activeProfile.id;
                       const isRenaming = renamingId === profile.id;
                       return (
                         <div
                           key={profile.id}
-                          className={`rounded-md border p-2.5 ${
-                            isActive
-                              ? 'border-[#FF4D00] bg-[#141414]'
-                              : 'border-[#242424] bg-black'
+                          className={`rounded border p-1.5 ${
+                            isActive ? 'border-[#007ACC] bg-[#141414]' : 'border-[#242424] bg-black'
                           }`}
                         >
                           {isRenaming ? (
@@ -935,7 +1502,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                                 aria-label={`Rename ${profile.name}`}
                                 value={renameDraft}
                                 onChange={(e) => setRenameDraft(e.target.value)}
-                                className="h-7 flex-1 rounded border border-[#333] bg-black px-2 text-xs text-white focus:border-[#FF4D00] focus:outline-none"
+                                className="h-7 flex-1 rounded border border-[#333] bg-black px-2 text-xs text-white focus:border-[#007ACC] focus:outline-none"
                               />
                               <button
                                 type="button"
@@ -946,7 +1513,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                               </button>
                             </div>
                           ) : (
-                            <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center justify-between gap-1">
                               <button
                                 type="button"
                                 onClick={() => {
@@ -960,20 +1527,16 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                                 }}
                                 className="min-w-0 flex-1 text-left cursor-pointer"
                               >
-                                <div
-                                  className={`truncate text-xs font-semibold ${
-                                    isActive ? 'text-[#FF4D00]' : 'text-white'
-                                  }`}
-                                >
+                                <div className={`truncate text-[10px] font-semibold ${isActive ? 'text-[#007ACC]' : 'text-white'}`}>
                                   {profile.name}
                                 </div>
-                                <div className="truncate font-mono text-[10px] text-[#8A8A8A]">
+                                <div className="truncate font-mono text-[8px] text-[#8A8A8A]">
                                   {profile.linkedGoogleEmail
                                     ? `${profile.linkedGoogleEmail} · ${profile.contextId}`
                                     : `${profile.contextId} · ${profile.githubUser}`}
                                 </div>
                               </button>
-                              <div className="flex items-center gap-1 shrink-0">
+                              <div className="flex shrink-0 items-center gap-0.5">
                                 <button
                                   type="button"
                                   aria-label={`Rename ${profile.name}`}
@@ -981,7 +1544,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                                     setRenamingId(profile.id);
                                     setRenameDraft(profile.name);
                                   }}
-                                  className="inline-flex h-7 w-7 items-center justify-center rounded text-[#8A8A8A] hover:bg-[#1E1E1E] hover:text-white cursor-pointer"
+                                  className="inline-flex h-6 w-6 items-center justify-center rounded text-[#8A8A8A] hover:bg-[#1E1E1E] hover:text-white"
                                 >
                                   <Pencil className="h-3 w-3" />
                                 </button>
@@ -989,10 +1552,8 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                                   type="button"
                                   aria-label={`Delete ${profile.name}`}
                                   disabled={sim.profiles.length <= 1}
-                                  onClick={() =>
-                                    setSim((prev) => deleteSimulatedProfile(prev, profile.id))
-                                  }
-                                  className="inline-flex h-7 w-7 items-center justify-center rounded text-[#EF4444] hover:bg-[#1E1E1E] disabled:opacity-30 cursor-pointer"
+                                  onClick={() => setSim((prev) => deleteSimulatedProfile(prev, profile.id))}
+                                  className="inline-flex h-6 w-6 items-center justify-center rounded text-[#EF4444] hover:bg-[#1E1E1E] disabled:opacity-30"
                                 >
                                   <Trash2 className="h-3 w-3" />
                                 </button>
@@ -1002,6 +1563,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                         </div>
                       );
                     })}
+
                   </div>
 
                   {/* Sign in / Pick Phone Google ID (Credential Manager) */}
@@ -1012,7 +1574,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                         setDrawerOpen(false);
                         setGooglePickerOpen(true);
                       }}
-                      className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-[#FF4D00] px-3 text-xs font-semibold text-black hover:bg-white transition-colors cursor-pointer"
+                      className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-[#007ACC] px-3 text-xs font-semibold text-black hover:bg-white transition-colors cursor-pointer"
                     >
                       <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Sign in / Pick Google ID</span>
@@ -1034,11 +1596,11 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                           setProfileFormError('');
                         }}
                         placeholder="e.g. ID 4 · Staging"
-                        className="h-8 flex-1 rounded border border-[#262626] bg-black px-2.5 text-xs text-white placeholder-[#666] focus:border-[#FF4D00] focus:outline-none"
+                        className="h-8 flex-1 rounded border border-[#262626] bg-black px-2.5 text-xs text-white placeholder-[#666] focus:border-[#007ACC] focus:outline-none"
                       />
                       <button
                         type="submit"
-                        className="inline-flex h-8 items-center gap-1 rounded bg-white px-3 text-xs font-semibold text-black hover:bg-[#FF4D00] cursor-pointer"
+                        className="inline-flex h-8 items-center gap-1 rounded bg-white px-3 text-xs font-semibold text-black hover:bg-[#007ACC] cursor-pointer"
                       >
                         <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Add</span>
@@ -1075,7 +1637,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                         setDownloadPercent(0);
                         setUpdateModal('available');
                       }}
-                      className="w-full rounded border border-[#262626] bg-black px-3 py-2 text-xs font-medium text-white hover:border-[#FF4D00] cursor-pointer"
+                      className="w-full rounded border border-[#262626] bg-black px-3 py-2 text-xs font-medium text-white hover:border-[#007ACC] cursor-pointer"
                     >
                       Check GitHub Releases
                     </button>
@@ -1120,9 +1682,9 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                         key={account.id}
                         type="button"
                         onClick={() => handleSelectGoogleAccount(account)}
-                        className="flex w-full items-center gap-3 rounded-lg border border-[#242424] bg-black p-2.5 text-left hover:border-[#FF4D00] transition-colors cursor-pointer"
+                        className="flex w-full items-center gap-3 rounded-lg border border-[#242424] bg-black p-2.5 text-left hover:border-[#007ACC] transition-colors cursor-pointer"
                       >
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#1C1C1C] font-display text-xs font-bold text-[#FF4D00]">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#1C1C1C] font-display text-xs font-bold text-[#007ACC]">
                           {account.displayName.charAt(0)}
                         </div>
                         <div className="min-w-0 flex-1">
@@ -1162,7 +1724,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                       <h3 className="font-display text-base font-bold text-white">
                         Update Available: v1.2.0
                       </h3>
-                      <p className="mt-0.5 font-mono text-[11px] text-[#FF4D00]">
+                      <p className="mt-0.5 font-mono text-[11px] text-[#007ACC]">
                         Current v{config.versionName} → Latest v1.2.0
                       </p>
                     </div>
@@ -1189,7 +1751,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                     <div className="mt-3">
                       <div className="h-1.5 w-full overflow-hidden rounded bg-[#1E1E1E]">
                         <div
-                          className="h-full bg-[#FF4D00] transition-all duration-150"
+                          className="h-full bg-[#007ACC] transition-all duration-150"
                           style={{ width: `${downloadPercent}%` }}
                         />
                       </div>
@@ -1213,7 +1775,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                       <button
                         type="button"
                         onClick={handleStartUpdateDownload}
-                        className="h-8 rounded bg-white px-3 text-xs font-semibold text-black hover:bg-[#FF4D00] cursor-pointer"
+                        className="h-8 rounded bg-white px-3 text-xs font-semibold text-black hover:bg-[#007ACC] cursor-pointer"
                       >
                         Download &amp; Install
                       </button>
@@ -1245,7 +1807,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
               <button
                 type="button"
                 onClick={() => setDrawerOpen(true)}
-                className="text-xs font-medium text-[#FF4D00] hover:underline cursor-pointer"
+                className="text-xs font-medium text-[#007ACC] hover:underline cursor-pointer"
               >
                 Switch / Manage Containers ({sim.profiles.length})
               </button>
@@ -1258,7 +1820,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
               </div>
               <div>
                 <div className="text-[#8A8A8A]">GeckoSessionSettings.contextId</div>
-                <div className="mt-1 font-mono text-[#FF4D00]">{activeProfile.contextId}</div>
+                <div className="mt-1 font-mono text-[#007ACC]">{activeProfile.contextId}</div>
               </div>
               <div>
                 <div className="text-[#8A8A8A]">Linked Google ID (Credential Manager)</div>
@@ -1309,12 +1871,12 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                 onChange={(e) =>
                   setSim((prev) => ({ ...prev, androidClipboard: e.target.value }))
                 }
-                className="h-9 flex-1 rounded-md border border-[#262626] bg-black px-3 font-mono text-xs text-white focus:border-[#FF4D00] focus:outline-none"
+                className="h-9 flex-1 rounded-md border border-[#262626] bg-black px-3 font-mono text-xs text-white focus:border-[#007ACC] focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setSim((prev) => pasteClipboardIntoActive(prev))}
-                className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-white px-4 text-xs font-semibold text-black whitespace-nowrap hover:bg-[#FF4D00] transition-colors cursor-pointer"
+                className="inline-flex h-9 items-center justify-center gap-2 rounded-md bg-white px-4 text-xs font-semibold text-black whitespace-nowrap hover:bg-[#007ACC] transition-colors cursor-pointer"
               >
                 <ClipboardPaste className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Push to Codespace</span>
@@ -1365,7 +1927,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                           <td className="py-2 pr-3 text-white">
                             {evt.key} <span className="text-[#666]">({evt.code})</span>
                           </td>
-                          <td className="py-2 pr-3 text-[#FF4D00]">{mods || 'none'}</td>
+                          <td className="py-2 pr-3 text-[#007ACC]">{mods || 'none'}</td>
                           <td className="py-2 text-[#D4D4D4]">{evt.actionSummary}</td>
                         </tr>
                       );

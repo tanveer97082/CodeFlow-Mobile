@@ -11,6 +11,7 @@ import { ArchitectureView } from './components/ArchitectureView';
 import { assembleAndroidProject } from './project/projectAssembler';
 import { DEFAULT_PROJECT_CONFIG, ProjectConfig } from './project/types';
 import { buildZipArchive } from './utils/zipBuilder';
+import gradleWrapperJarUrl from './project/assets/gradle-wrapper.jar?url';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('source');
@@ -26,21 +27,35 @@ export default function App() {
     setConfig((prev) => ({ ...prev, ...patch }));
   };
 
-  const handleDownloadZip = () => {
-    const zipBytes = buildZipArchive(
-      files.map((f) => ({ path: `CodeGecko/${f.path}`, content: f.content }))
-    );
-    const blob = new Blob([zipBytes.buffer as ArrayBuffer], {
-      type: 'application/zip',
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `CodeGecko-Android-${config.versionName}.zip`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const handleDownloadZip = async () => {
+    try {
+      const wrapperResponse = await fetch(gradleWrapperJarUrl);
+      if (!wrapperResponse.ok) {
+        throw new Error(`Unable to load Gradle wrapper JAR: HTTP ${wrapperResponse.status}`);
+      }
+      const wrapperJar = new Uint8Array(await wrapperResponse.arrayBuffer());
+      const zipBytes = buildZipArchive(
+        files.map((file) => ({
+          path: `CodeGecko/${file.path}`,
+          content: file.binary ? wrapperJar : file.content,
+          executable: file.path === 'gradlew',
+        }))
+      );
+      const blob = new Blob([zipBytes.buffer as ArrayBuffer], {
+        type: 'application/zip',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `CodeGecko-Android-${config.versionName}.zip`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      console.error('Unable to build Android project archive.', error);
+      window.alert('Unable to create the Android project ZIP. Please retry after checking your connection.');
+    }
   };
 
   const handleJumpToFile = (pathSuffix: string) => {

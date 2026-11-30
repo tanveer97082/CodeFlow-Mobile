@@ -17,6 +17,8 @@ export interface SimulatedProfile {
   codespaceUrl: string;
   activeFile: string;
   editorContent: string;
+  editorUndoStack: string[];
+  editorRedoStack: string[];
   terminalLines: string[];
   cookieHash: string;
 }
@@ -39,11 +41,12 @@ export interface SimulatorState {
   viewMode: ViewMode;
   ctrlState: ModifierState;
   altState: ModifierState;
+  shiftState: ModifierState;
+  selectionAll: boolean;
   commandPaletteOpen: boolean;
   copilotInlineOpen: boolean;
   copilotChatOpen: boolean;
   terminalOpen: boolean;
-  softKeyboardOpen: boolean;
   keepAliveActive: boolean;
   androidClipboard: string;
   eventLog: DispatchedKeyEvent[];
@@ -92,6 +95,8 @@ export function createInitialSimulatorState(): SimulatorState {
           '',
           '// Ready for mobile Codespaces input',
         ].join('\n'),
+        editorUndoStack: [],
+        editorRedoStack: [],
         terminalLines: [
           'dev@codespaces:~/codegecko$ ./gradlew assembleDebug',
           'BUILD SUCCESSFUL in 4s · 38 actionable tasks',
@@ -111,6 +116,8 @@ export function createInitialSimulatorState(): SimulatorState {
           '  return snapshot.commit();',
           '}',
         ].join('\n'),
+        editorUndoStack: [],
+        editorRedoStack: [],
         terminalLines: [
           'corp@codespaces:~/payments-api$ npm test',
           'PASS src/ledger.spec.ts (42 tests)',
@@ -129,6 +136,8 @@ export function createInitialSimulatorState(): SimulatorState {
           '    bytes.iter().fold(0xFFFF_FFFF, step_crc) ^ 0xFFFF_FFFF',
           '}',
         ].join('\n'),
+        editorUndoStack: [],
+        editorRedoStack: [],
         terminalLines: [
           'oss@codespaces:~/wasm-crc$ cargo test',
           'test result: ok. 18 passed; 0 failed',
@@ -140,11 +149,12 @@ export function createInitialSimulatorState(): SimulatorState {
     viewMode: 'code',
     ctrlState: 'off',
     altState: 'off',
+    shiftState: 'off',
+    selectionAll: false,
     commandPaletteOpen: false,
     copilotInlineOpen: false,
     copilotChatOpen: false,
     terminalOpen: true,
-    softKeyboardOpen: true,
     keepAliveActive: false,
     androidClipboard: 'git push origin main --tags',
     eventLog: [],
@@ -183,6 +193,8 @@ export function addSimulatedProfile(
     editorContent: `# ${cleanName}\n\nIsolated GeckoView contextId: gh_container_${uid}\n${
       linkedGoogleEmail ? `Linked Google ID: ${linkedGoogleEmail}\n` : ''
     }`,
+    editorUndoStack: [],
+    editorRedoStack: [],
     terminalLines: [`${slug}@codespaces:~$ gh auth status`, `Logged in to github.com as ${slug}`],
     cookieHash: `gh_sess_${uid.slice(-6)}`,
   };
@@ -290,16 +302,18 @@ export function dispatchToolbarKey(
 ): SimulatorState {
   const effectiveCtrl = Boolean(input.ctrlKey) || state.ctrlState !== 'off';
   const effectiveAlt = Boolean(input.altKey) || state.altState !== 'off';
-  const effectiveShift = Boolean(input.shiftKey);
+  const effectiveShift = Boolean(input.shiftKey) || state.shiftState !== 'off';
 
   let nextState: SimulatorState = {
     ...state,
     ctrlState: state.ctrlState === 'armed' ? 'off' : state.ctrlState,
     altState: state.altState === 'armed' ? 'off' : state.altState,
+    shiftState: state.shiftState === 'armed' ? 'off' : state.shiftState,
   };
 
   let actionSummary = `Key ${input.key}`;
   const active = getActiveProfile(nextState);
+  const keyLower = input.key.toLowerCase();
 
   if (effectiveCtrl && effectiveShift && input.key.toUpperCase() === 'P') {
     nextState = {
@@ -336,6 +350,60 @@ export function dispatchToolbarKey(
     actionSummary = nextState.copilotInlineOpen
       ? 'Opened Copilot Inline Chat (Ctrl+I)'
       : 'Dismissed Copilot Inline Chat';
+  } else if (effectiveCtrl && keyLower === 'a') {
+    nextState = {
+      ...nextState,
+      selectionAll: nextState.viewMode !== 'terminal',
+    };
+    actionSummary = nextState.viewMode === 'terminal'
+      ? 'Dispatched Ctrl+A to integrated terminal'
+      : 'Selected all editor text';
+  } else if (effectiveCtrl && keyLower === 'c') {
+    if (nextState.viewMode === 'terminal') {
+      nextState = appendTerminalLine(nextState, '^C');
+      actionSummary = 'Sent SIGINT to integrated terminal';
+    } else if (nextState.selectionAll) {
+      nextState = { ...nextState, androidClipboard: active.editorContent };
+      actionSummary = `Copied ${active.activeFile} selection to Android clipboard`;
+    } else {
+      actionSummary = 'Dispatched Ctrl+C to editor';
+    }
+  } else if (effectiveCtrl && keyLower === 'x') {
+    if (nextState.viewMode === 'terminal') {
+      actionSummary = 'Dispatched Ctrl+X to integrated terminal';
+    } else if (nextState.selectionAll) {
+      nextState = {
+        ...updateActiveEditor(nextState, ''),
+        androidClipboard: active.editorContent,
+      };
+      actionSummary = `Cut ${active.activeFile} selection to Android clipboard`;
+    } else {
+      actionSummary = 'Dispatched Ctrl+X to editor';
+    }
+  } else if (effectiveCtrl && keyLower === 'v') {
+    return pasteClipboardIntoActive(nextState);
+  } else if (effectiveCtrl && keyLower === 'z' && nextState.viewMode !== 'terminal') {
+    nextState = undoActiveEditor(nextState);
+    actionSummary = 'Undo in active editor';
+  } else if (effectiveCtrl && keyLower === 'y' && nextState.viewMode !== 'terminal') {
+    nextState = redoActiveEditor(nextState);
+    actionSummary = 'Redo in active editor';
+  } else if (effectiveCtrl && keyLower === 's') {
+    actionSummary = 'Dispatched Ctrl+S · Save';
+  } else if (effectiveCtrl && keyLower === 'f') {
+    actionSummary = 'Dispatched Ctrl+F · Find';
+  } else if (effectiveCtrl && input.key === '/') {
+    if (nextState.viewMode === 'terminal') {
+      actionSummary = 'Dispatched Ctrl+/ to integrated terminal';
+    } else {
+      const uncomment = active.editorContent.split('\n').every((line) => line.startsWith('// '));
+      const updated = active.editorContent
+        .split('\n')
+        .map((line) => uncomment ? line.slice(3) : `// ${line}`)
+        .join('\n');
+      nextState = updateActiveEditor(nextState, updated);
+      actionSummary = 'Toggled line comment in active editor';
+    }
   } else if (input.key === 'Escape') {
     nextState = {
       ...nextState,
@@ -344,13 +412,23 @@ export function dispatchToolbarKey(
       copilotChatOpen: false,
     };
     actionSummary = 'Dispatched Escape · Cleared overlays';
+  } else if (input.key === 'Backspace' && nextState.viewMode !== 'terminal') {
+    const updated = nextState.selectionAll ? '' : active.editorContent.slice(0, -1);
+    nextState = updateActiveEditor(nextState, updated);
+    actionSummary = 'Deleted previous editor character';
+  } else if (input.key === 'Enter' && nextState.viewMode !== 'terminal') {
+    const base = nextState.selectionAll ? '' : active.editorContent;
+    nextState = updateActiveEditor(nextState, `${base}\n`);
+    actionSummary = 'Inserted line break';
   } else if (input.key === 'Tab') {
-    nextState = updateActiveEditor(nextState, `${active.editorContent}  `);
+    const base = nextState.selectionAll ? '' : active.editorContent;
+    nextState = updateActiveEditor(nextState, `${base}  `);
     actionSummary = 'Inserted Tab indentation (2 spaces)';
   } else if (input.key.startsWith('Arrow')) {
     actionSummary = `Moved cursor ${input.key.replace('Arrow', '')}`;
   } else if (input.key.length === 1 && !effectiveCtrl && !effectiveAlt) {
-    nextState = updateActiveEditor(nextState, `${active.editorContent}${input.key}`);
+    const base = nextState.selectionAll ? '' : active.editorContent;
+    nextState = updateActiveEditor(nextState, `${base}${input.key}`);
     actionSummary = `Inserted symbol "${input.key}" into ${active.activeFile}`;
   } else {
     const combo = [
@@ -383,26 +461,39 @@ export function dispatchToolbarKey(
 }
 
 export function pasteClipboardIntoActive(state: SimulatorState): SimulatorState {
-  if (!state.androidClipboard) return state;
-  const active = getActiveProfile(state);
+  const readyState: SimulatorState = {
+    ...state,
+    ctrlState: state.ctrlState === 'armed' ? 'off' : state.ctrlState,
+    altState: state.altState === 'armed' ? 'off' : state.altState,
+    shiftState: state.shiftState === 'armed' ? 'off' : state.shiftState,
+  };
+  if (!readyState.androidClipboard) return readyState;
+  const active = getActiveProfile(readyState);
   const updated =
-    state.viewMode === 'terminal'
+    readyState.viewMode === 'terminal'
       ? {
-          ...state,
-          profiles: state.profiles.map((p) =>
+          ...readyState,
+          profiles: readyState.profiles.map((p) =>
             p.id === active.id
               ? {
                   ...p,
                   terminalLines: [
                     ...p.terminalLines,
-                    `$ ${state.androidClipboard}`,
+                    `$ ${readyState.androidClipboard}`,
                     'Clipboard Bridge pasted into xterm-helper-textarea',
                   ],
                 }
               : p
           ),
         }
-      : updateActiveEditor(state, `${active.editorContent}\n${state.androidClipboard}`);
+      : updateActiveEditor(
+          readyState,
+          readyState.selectionAll
+            ? readyState.androidClipboard
+            : active.editorContent
+              ? `${active.editorContent}\n${readyState.androidClipboard}`
+              : readyState.androidClipboard
+        );
 
   const eventEntry: DispatchedKeyEvent = {
     id: `evt_${Date.now()}_paste`,
@@ -413,7 +504,7 @@ export function pasteClipboardIntoActive(state: SimulatorState): SimulatorState 
     ctrlKey: false,
     altKey: false,
     shiftKey: false,
-    actionSummary: `Pasted "${state.androidClipboard.slice(0, 28)}" via Clipboard Bridge`,
+    actionSummary: `Pasted "${readyState.androidClipboard.slice(0, 28)}" via Clipboard Bridge`,
   };
 
   return {
@@ -428,8 +519,68 @@ function updateActiveEditor(
 ): SimulatorState {
   return {
     ...state,
+    selectionAll: false,
     profiles: state.profiles.map((p) =>
-      p.id === state.activeProfileId ? { ...p, editorContent: newContent } : p
+      p.id === state.activeProfileId
+        ? {
+            ...p,
+            editorContent: newContent,
+            editorUndoStack: [...p.editorUndoStack, p.editorContent].slice(-100),
+            editorRedoStack: [],
+          }
+        : p
+    ),
+  };
+}
+
+function undoActiveEditor(state: SimulatorState): SimulatorState {
+  const profile = getActiveProfile(state);
+  if (profile.editorUndoStack.length === 0) return state;
+  const content = profile.editorUndoStack[profile.editorUndoStack.length - 1];
+  return {
+    ...state,
+    selectionAll: false,
+    profiles: state.profiles.map((item) =>
+      item.id === profile.id
+        ? {
+            ...item,
+            editorContent: content,
+            editorUndoStack: item.editorUndoStack.slice(0, -1),
+            editorRedoStack: [...item.editorRedoStack, item.editorContent].slice(-100),
+          }
+        : item
+    ),
+  };
+}
+
+function redoActiveEditor(state: SimulatorState): SimulatorState {
+  const profile = getActiveProfile(state);
+  if (profile.editorRedoStack.length === 0) return state;
+  const content = profile.editorRedoStack[profile.editorRedoStack.length - 1];
+  return {
+    ...state,
+    selectionAll: false,
+    profiles: state.profiles.map((item) =>
+      item.id === profile.id
+        ? {
+            ...item,
+            editorContent: content,
+            editorUndoStack: [...item.editorUndoStack, item.editorContent].slice(-100),
+            editorRedoStack: item.editorRedoStack.slice(0, -1),
+          }
+        : item
+    ),
+  };
+}
+
+function appendTerminalLine(state: SimulatorState, line: string): SimulatorState {
+  const active = getActiveProfile(state);
+  return {
+    ...state,
+    profiles: state.profiles.map((profile) =>
+      profile.id === active.id
+        ? { ...profile, terminalLines: [...profile.terminalLines, line] }
+        : profile
     ),
   };
 }

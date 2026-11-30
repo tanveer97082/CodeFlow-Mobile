@@ -3,6 +3,58 @@ import { ProjectConfig, ProjectFile } from './types';
 export function buildGradleFiles(config: ProjectConfig): ProjectFile[] {
   return [
     {
+      path: 'gradlew',
+      name: 'gradlew',
+      language: 'properties',
+      category: 'gradle',
+      summary: 'POSIX wrapper launcher that invokes the pinned Gradle wrapper JAR.',
+      content: [
+        '#!/bin/sh',
+        'set -eu',
+        'APP_HOME=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)',
+        'if [ -n "${JAVA_HOME:-}" ]; then',
+        '  JAVA_EXE="$JAVA_HOME/bin/java"',
+        'else',
+        '  JAVA_EXE=java',
+        'fi',
+        'if ! command -v "$JAVA_EXE" >/dev/null 2>&1; then',
+        '  echo "ERROR: Java was not found. Set JAVA_HOME or add java to PATH." >&2',
+        '  exit 1',
+        'fi',
+        'exec "$JAVA_EXE" -Dorg.gradle.appname=gradlew -classpath "$APP_HOME/gradle/wrapper/gradle-wrapper.jar" org.gradle.wrapper.GradleWrapperMain "$@"',
+        '',
+      ].join('\n'),
+    },
+    {
+      path: 'gradlew.bat',
+      name: 'gradlew.bat',
+      language: 'properties',
+      category: 'gradle',
+      summary: 'Windows wrapper launcher that invokes the pinned Gradle wrapper JAR.',
+      content: [
+        '@echo off',
+        'setlocal',
+        'set "APP_HOME=%~dp0"',
+        'if defined JAVA_HOME (',
+        '  set "JAVA_EXE=%JAVA_HOME%\\bin\\java.exe"',
+        ') else (',
+        '  set "JAVA_EXE=java.exe"',
+        ')',
+        '"%JAVA_EXE%" -Dorg.gradle.appname=gradlew -classpath "%APP_HOME%gradle\\wrapper\\gradle-wrapper.jar" org.gradle.wrapper.GradleWrapperMain %*',
+        'exit /b %ERRORLEVEL%',
+        '',
+      ].join('\r\n'),
+    },
+    {
+      path: 'gradle/wrapper/gradle-wrapper.jar',
+      name: 'gradle-wrapper.jar',
+      language: 'properties',
+      category: 'gradle',
+      summary: 'Official Gradle wrapper bootstrap JAR.',
+      content: '',
+      binary: true,
+    },
+    {
       path: 'settings.gradle.kts',
       name: 'settings.gradle.kts',
       language: 'kotlin',
@@ -101,7 +153,7 @@ zipStorePath=wrapper/dists
       language: 'properties',
       category: 'gradle',
       summary: 'JVM heap tuning, AndroidX flags, and non-transitive R classes.',
-      content: `org.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8
+      content: `org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
 org.gradle.parallel=true
 org.gradle.caching=true
 android.useAndroidX=true

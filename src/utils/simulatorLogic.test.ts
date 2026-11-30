@@ -13,6 +13,7 @@ import {
   PHONE_GOOGLE_ACCOUNTS,
   renameSimulatedProfile,
   selectPhoneGoogleAccount,
+  SimulatorState,
 } from './simulatorLogic';
 
 test('Multi-ID container isolation keeps profiles independent on add, switch, rename, and delete', () => {
@@ -87,6 +88,67 @@ test('Native Coding Toolbar sticky modifiers and VS Code shortcuts dispatch accu
   });
   assert.equal(getActiveProfile(state).editorContent.length, beforeLen + 1);
   assert.ok(getActiveProfile(state).editorContent.endsWith('{'));
+});
+
+test('Shift modifier is one-shot when armed and persists when locked', () => {
+  let state: SimulatorState = { ...createInitialSimulatorState(), shiftState: 'armed' };
+  state = dispatchToolbarKey(state, {
+    key: 'A',
+    code: 'KeyA',
+    keyCode: 65,
+  });
+  assert.equal(state.eventLog[0].shiftKey, true);
+  assert.equal(state.shiftState, 'off');
+
+  state = { ...state, shiftState: 'locked' };
+  state = dispatchToolbarKey(state, {
+    key: 'B',
+    code: 'KeyB',
+    keyCode: 66,
+  });
+  assert.equal(state.eventLog[0].shiftKey, true);
+  assert.equal(state.shiftState, 'locked');
+});
+
+test('Editor shortcuts synchronize clipboard and support cut, undo, redo, and paste', () => {
+  let state = createInitialSimulatorState();
+  const original = getActiveProfile(state).editorContent;
+  const shortcut = (key: string) => {
+    state = dispatchToolbarKey(state, {
+      key,
+      code: `Key${key.toUpperCase()}`,
+      keyCode: key.toUpperCase().charCodeAt(0),
+      ctrlKey: true,
+    });
+  };
+
+  shortcut('a');
+  shortcut('c');
+  assert.equal(state.androidClipboard, original);
+
+  shortcut('x');
+  assert.equal(getActiveProfile(state).editorContent, '');
+  shortcut('z');
+  assert.equal(getActiveProfile(state).editorContent, original);
+  shortcut('y');
+  assert.equal(getActiveProfile(state).editorContent, '');
+  shortcut('v');
+  assert.equal(getActiveProfile(state).editorContent, original);
+});
+
+test('Ctrl+C sends SIGINT to the integrated terminal context', () => {
+  let state: SimulatorState = {
+    ...createInitialSimulatorState(),
+    viewMode: 'terminal',
+  };
+  state = dispatchToolbarKey(state, {
+    key: 'c',
+    code: 'KeyC',
+    keyCode: 67,
+    ctrlKey: true,
+  });
+  assert.equal(getActiveProfile(state).terminalLines.slice(-1)[0], '^C');
+  assert.match(state.eventLog[0].actionSummary, /SIGINT/);
 });
 
 test('Clipboard Bridge pastes Android clipboard into active buffer and View Modes cycle cleanly', () => {

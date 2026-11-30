@@ -112,17 +112,23 @@ class CredentialAuthManager(context: Context) {
       name: 'CodingToolbarView.kt',
       language: 'kotlin',
       category: 'kotlin',
-      summary: 'Native coding bar pinned above Android soft keyboard with sticky/locked Ctrl & Alt, arrows, coding symbols, and one-tap Command Palette, Terminal, and Copilot actions.',
+      summary: 'Four-row native coding keyboard with sticky modifiers, VS Code layout and terminal menus, clipboard actions, Android IME switching, and keyboard collapse controls.',
       content: `package ${config.packageName}
 
 import android.content.Context
+import android.app.AlertDialog
 import android.graphics.Typeface
 import android.util.AttributeSet
 import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import ${config.packageName}.databinding.ViewCodingToolbarBinding
 
@@ -135,136 +141,265 @@ class CodingToolbarView @JvmOverloads constructor(
     interface ToolbarListener {
         fun onKeyDispatched(payload: JsInjector.KeyPayload)
         fun onClipboardPaste()
-        fun onClipboardCopy()
-        fun onCycleViewMode()
+        fun onToolbarAction(action: String)
+        fun onKeyboardModeChanged(useSystemKeyboard: Boolean)
+        fun onHideKeyboard()
     }
 
     private enum class ModifierState { OFF, ARMED, LOCKED }
 
     private val binding = ViewCodingToolbarBinding.inflate(LayoutInflater.from(context), this, true)
     private var listener: ToolbarListener? = null
-
     private var ctrlState = ModifierState.OFF
     private var altState = ModifierState.OFF
+    private var shiftState = ModifierState.OFF
+    private val lastModifierTapAt = mutableMapOf<String, Long>()
+    private var symbolsMode = 0
     private var ctrlButton: TextView? = null
     private var altButton: TextView? = null
+    private var shiftButton: TextView? = null
+    private val repeatHandler = Handler(Looper.getMainLooper())
 
     init {
-        buildShortcutRow()
-        buildCodingKeyRow()
+        buildControlRow()
+        buildKeyboard()
     }
 
     fun setListener(toolbarListener: ToolbarListener) {
         listener = toolbarListener
     }
 
-    private fun buildShortcutRow() {
-        val row = binding.rowShortcuts
+    fun setKeyboardMode(useSystemKeyboard: Boolean) {
+        binding.keyboardRows.visibility = if (useSystemKeyboard) View.GONE else View.VISIBLE
+        binding.btnKeyboardMode.text = if (useSystemKeyboard) "⌨ Code" else "⌨ Sys"
+    }
+
+    override fun onDetachedFromWindow() {
+        repeatHandler.removeCallbacksAndMessages(null)
+        super.onDetachedFromWindow()
+    }
+
+    private fun buildControlRow() {
+        val row = binding.rowControls
         row.removeAllViews()
 
-        addKeyCap(row, label = "Cmd Palette", accentText = true) {
-            emitShortcut(key = "P", code = "KeyP", keyCode = 80, ctrl = true, shift = true)
+        addControl(row, "Layouts ▾", true) { showActionMenu("Layouts", layoutActions) }
+        addControl(row, "Terminal ▾") { showActionMenu("Terminal", terminalActions) }
+        addControl(row, "Cut") { emitShortcut("x", "KeyX", 88, ctrl = true) }
+        addControl(row, "Copy") { emitShortcut("c", "KeyC", 67, ctrl = true) }
+        addControl(row, "Paste") { pasteFromClipboard() }
+        addControl(row, "Undo") { emitShortcut("z", "KeyZ", 90, ctrl = true) }
+        addControl(row, "Redo") { emitShortcut("y", "KeyY", 89, ctrl = true) }
+        addControl(row, "Palette") {
+            emitShortcut("P", "KeyP", 80, ctrl = true, shift = true)
         }
-        addKeyCap(row, label = "Terminal", accentText = false) {
-            emitShortcut(key = "\`", code = "Backquote", keyCode = 192, ctrl = true)
+        addControl(row, "Copilot") {
+            emitShortcut("i", "KeyI", 73, ctrl = true)
         }
-        addKeyCap(
-            row,
-            label = "Copilot",
-            accentText = true,
-            onLongClick = {
-                // Long-press opens Copilot Chat sidebar (Ctrl+Alt+I)
-                emitShortcut(key = "i", code = "KeyI", keyCode = 73, ctrl = true, alt = true)
+        addControl(row, "Chat") {
+            emitShortcut("i", "KeyI", 73, ctrl = true, alt = true)
+        }
+        addControl(row, "Esc") { dispatchWithModifiers("Escape", "Escape", 27) }
+        addControl(row, "Tab") { dispatchWithModifiers("Tab", "Tab", 9) }
+        listOf("ArrowLeft" to "←", "ArrowUp" to "↑", "ArrowDown" to "↓", "ArrowRight" to "→")
+            .forEach { (key, label) ->
+                addControl(row, label) {
+                    dispatchWithModifiers(key, key, when (key) {
+                        "ArrowLeft" -> 37
+                        "ArrowUp" -> 38
+                        "ArrowDown" -> 40
+                        else -> 39
+                    })
+                }
             }
-        ) {
-            // Single tap opens Copilot Inline Chat (Ctrl+I)
-            emitShortcut(key = "i", code = "KeyI", keyCode = 73, ctrl = true)
+        binding.btnKeyboardMode.setOnClickListener {
+            val useSystem = binding.keyboardRows.visibility == View.VISIBLE
+            setKeyboardMode(useSystem)
+            listener?.onKeyboardModeChanged(useSystem)
         }
-        addKeyCap(row, label = "Paste") {
-            listener?.onClipboardPaste()
-        }
-        addKeyCap(row, label = "Copy") {
-            listener?.onClipboardCopy()
-        }
-        addKeyCap(row, label = "View") {
-            listener?.onCycleViewMode()
+        binding.btnHideKeyboard.setOnClickListener {
+            listener?.onHideKeyboard()
         }
     }
 
-    private fun buildCodingKeyRow() {
-        val row = binding.rowKeys
-        row.removeAllViews()
-
-        ctrlButton = addKeyCap(
-            row,
-            label = "Ctrl",
-            onLongClick = {
-                ctrlState = if (ctrlState == ModifierState.LOCKED) ModifierState.OFF else ModifierState.LOCKED
-                refreshModifierVisuals()
+    private fun buildKeyboard() {
+        val digitRow = binding.rowDigits
+        digitRow.removeAllViews()
+        val digits = "1234567890"
+        val shiftedDigits = "!@#\$%^&*()"
+        val operatorDigits = "-_=+|~[]{}"
+        digits.forEachIndexed { index, digit ->
+            val alternate = if (symbolsMode == 2) operatorDigits[index] else shiftedDigits[index]
+            addKeyCap(digitRow, if (symbolsMode == 0) digit.toString() else alternate.toString(), compact = true,
+                onLongClick = { dispatchWithModifiers(shiftedDigits[index].toString(), "Digit\$digit", digit.code, shiftOverride = true) }) {
+                if (symbolsMode != 0) {
+                    val needsShift = symbolsMode == 1 || alternate in "_+|~{}"
+                    dispatchWithModifiers(alternate.toString(), "Digit\$digit", digit.code, shiftOverride = needsShift)
+                } else {
+                    dispatchWithModifiers(digit.toString(), "Digit\$digit", digit.code)
+                }
             }
-        ) {
-            ctrlState = when (ctrlState) {
-                ModifierState.OFF -> ModifierState.ARMED
-                ModifierState.ARMED -> ModifierState.LOCKED
-                ModifierState.LOCKED -> ModifierState.OFF
-            }
-            refreshModifierVisuals()
+        }
+        addKeyCap(digitRow, when (symbolsMode) { 0 -> "!@#"; 1 -> "-=+"; else -> "123" }, compact = true) {
+            symbolsMode = (symbolsMode + 1) % 3
+            buildKeyboard()
         }
 
-        altButton = addKeyCap(
-            row,
-            label = "Alt",
-            onLongClick = {
-                altState = if (altState == ModifierState.LOCKED) ModifierState.OFF else ModifierState.LOCKED
-                refreshModifierVisuals()
-            }
-        ) {
-            altState = when (altState) {
-                ModifierState.OFF -> ModifierState.ARMED
-                ModifierState.ARMED -> ModifierState.LOCKED
-                ModifierState.LOCKED -> ModifierState.OFF
-            }
+        binding.rowTop.removeAllViews()
+        "qwertyuiop".forEach { addCharacterKey(binding.rowTop, it) }
+        addCharacterKey(binding.rowTop, "[")
+        addCharacterKey(binding.rowTop, "]")
+
+        binding.rowMiddle.removeAllViews()
+        shiftButton = addModifierKey(binding.rowMiddle, "Shift") {
+            shiftState = toggleModifier("shift", shiftState)
             refreshModifierVisuals()
         }
+        "asdfghjkl".forEach { addCharacterKey(binding.rowMiddle, it) }
+        addKeyCap(binding.rowMiddle, "Enter", compact = true) {
+            dispatchWithModifiers("Enter", "Enter", 13)
+        }
 
-        addKeyCap(row, "Esc") { dispatchWithModifiers("Escape", "Escape", 27) }
-        addKeyCap(row, "Tab") { dispatchWithModifiers("Tab", "Tab", 9) }
+        binding.rowBottom.removeAllViews()
+        ctrlButton = addModifierKey(binding.rowBottom, "Ctrl") {
+            ctrlState = toggleModifier("ctrl", ctrlState)
+            refreshModifierVisuals()
+        }
+        altButton = addModifierKey(binding.rowBottom, "Alt") {
+            altState = toggleModifier("alt", altState)
+            refreshModifierVisuals()
+        }
+        "zxcvbnm".forEach { addCharacterKey(binding.rowBottom, it) }
+        listOf("{", "}", "[", "]", "(", ")", ";", ":", 34.toChar().toString(),
+            "'", "/", 92.toChar().toString(), "<", ">", "-", "_", "=", "+").forEach {
+            addCharacterKey(binding.rowBottom, it)
+        }
+        addRepeatingKeyCap(binding.rowBottom, "⌫") {
+            dispatchWithModifiers("Backspace", "Backspace", 8)
+        }
+        addKeyCap(binding.rowBottom, "Space", compact = true, wide = true) {
+            dispatchWithModifiers(" ", "Space", 32)
+        }
+        addKeyCap(binding.rowBottom, "↵", compact = true) {
+            dispatchWithModifiers("Enter", "Enter", 13)
+        }
+        refreshModifierVisuals()
+    }
 
-        addKeyCap(row, "←") { dispatchWithModifiers("ArrowLeft", "ArrowLeft", 37) }
-        addKeyCap(row, "↑") { dispatchWithModifiers("ArrowUp", "ArrowUp", 38) }
-        addKeyCap(row, "↓") { dispatchWithModifiers("ArrowDown", "ArrowDown", 40) }
-        addKeyCap(row, "→") { dispatchWithModifiers("ArrowRight", "ArrowRight", 39) }
+    private val layoutActions = listOf(
+        "Single Editor (Full Code)" to "layout-single",
+        "Split Editor Right · Ctrl+Backslash" to "layout-split-right",
+        "Split Editor Down · Ctrl+K, Ctrl+Backslash" to "layout-split-down",
+        "Grid / 2x2 Layout" to "layout-grid",
+        "Toggle Explorer / Sidebar · Ctrl+B" to "layout-sidebar",
+        "Focus Partition 1 · Ctrl+1" to "layout-focus-1",
+        "Focus Partition 2 · Ctrl+2" to "layout-focus-2",
+        "Focus Partition 3 · Ctrl+3" to "layout-focus-3",
+        "Close Active Partition · Ctrl+W" to "layout-close"
+    )
 
-        val symbols = listOf(
-            Triple("{", "BracketLeft", 219),
-            Triple("}", "BracketRight", 221),
-            Triple("[", "BracketLeft", 219),
-            Triple("]", "BracketRight", 221),
-            Triple("(", "Digit9", 57),
-            Triple(")", "Digit0", 48),
-            Triple(";", "Semicolon", 186),
-            Triple("/", "Slash", 191)
-        )
-        symbols.forEach { (sym, code, keyCode) ->
-            addKeyCap(row, sym) {
-                dispatchWithModifiers(sym, code, keyCode)
+    private val terminalActions = listOf(
+        "Toggle Terminal Panel · Ctrl+Backquote" to "terminal-toggle",
+        "New Terminal · Ctrl+Shift+Backquote" to "terminal-new",
+        "Split Terminal · Ctrl+Shift+5" to "terminal-split",
+        "Maximize / Restore Panel" to "terminal-maximize",
+        "Next Terminal Instance · Ctrl+PageDown" to "terminal-next",
+        "Previous Terminal Instance · Ctrl+PageUp" to "terminal-previous",
+        "Choose bash / zsh / pwsh Profile" to "terminal-profile"
+    )
+
+    private fun showActionMenu(title: String, actions: List<Pair<String, String>>) {
+        AlertDialog.Builder(context)
+            .setTitle(title)
+            .setItems(actions.map { it.first }.toTypedArray()) { _, index ->
+                listener?.onToolbarAction(actions[index].second)
+                releaseArmedModifiers()
             }
+            .show()
+    }
+
+    private fun addControl(parent: LinearLayout, label: String, accent: Boolean = false, onClick: () -> Unit) {
+        val view = addKeyCap(parent, label, accentText = accent, compact = true, onClick = onClick)
+        view.textSize = 10f
+    }
+
+    private fun addCharacterKey(parent: LinearLayout, rawKey: String) {
+        val (code, keyCode) = when (rawKey) {
+            "[" -> "BracketLeft" to 219
+            "]" -> "BracketRight" to 221
+            "{" -> "BracketLeft" to 219
+            "}" -> "BracketRight" to 221
+            "(" -> "Digit9" to 57
+            ")" -> "Digit0" to 48
+            ";" -> "Semicolon" to 186
+            ":" -> "Semicolon" to 186
+            "'" -> "Quote" to 222
+            34.toChar().toString() -> "Quote" to 222
+            "/" -> "Slash" to 191
+            92.toChar().toString() -> "Backslash" to 220
+            "<" -> "Comma" to 188
+            ">" -> "Period" to 190
+            "-" -> "Minus" to 189
+            "_" -> "Minus" to 189
+            "=" -> "Equal" to 187
+            "+" -> "Equal" to 187
+            "|" -> "Backslash" to 220
+            "~" -> "Backquote" to 192
+            else -> "Key\${rawKey.uppercase()}" to rawKey.first().uppercaseChar().code
+        }
+        addKeyCap(parent, rawKey, compact = true) {
+            val shifted = shiftState != ModifierState.OFF
+            val key = if (rawKey.length == 1 && rawKey[0].isLetter() && shifted) rawKey.uppercase() else rawKey
+            val punctuationNeedsShift = rawKey in listOf(
+                "{", "}", "(", ")", ":", 34.toChar().toString(), "<", ">", "_", "+", "|", "~"
+            )
+            dispatchWithModifiers(key, code, keyCode, shiftOverride = punctuationNeedsShift)
         }
     }
 
-    private fun dispatchWithModifiers(key: String, code: String, keyCode: Int) {
+    private fun addModifierKey(parent: LinearLayout, label: String, onClick: () -> Unit): TextView =
+        addKeyCap(parent, label, compact = true, onClick = onClick)
+
+    private fun toggleModifier(name: String, state: ModifierState): ModifierState {
+        val now = SystemClock.elapsedRealtime()
+        val previousTap = lastModifierTapAt.put(name, now) ?: 0L
+        return when {
+            state == ModifierState.LOCKED -> ModifierState.OFF
+            state == ModifierState.ARMED && now - previousTap <= 350L -> ModifierState.LOCKED
+            else -> ModifierState.ARMED
+        }
+    }
+
+    private fun dispatchWithModifiers(
+        key: String,
+        code: String,
+        keyCode: Int,
+        shiftOverride: Boolean = false
+    ) {
+        val ctrl = ctrlState != ModifierState.OFF
+        val alt = altState != ModifierState.OFF
+        val shift = shiftOverride || shiftState != ModifierState.OFF
+        if (ctrl && key.equals("v", ignoreCase = true)) {
+            pasteFromClipboard()
+            return
+        }
         val payload = JsInjector.KeyPayload(
             key = key,
             code = code,
             keyCode = keyCode,
-            ctrlKey = ctrlState != ModifierState.OFF,
-            altKey = altState != ModifierState.OFF,
-            shiftKey = false
+            ctrlKey = ctrl,
+            altKey = alt,
+            shiftKey = shift
         )
         listener?.onKeyDispatched(payload)
 
+        releaseArmedModifiers()
+    }
+
+    private fun releaseArmedModifiers() {
         if (ctrlState == ModifierState.ARMED) ctrlState = ModifierState.OFF
         if (altState == ModifierState.ARMED) altState = ModifierState.OFF
+        if (shiftState == ModifierState.ARMED) shiftState = ModifierState.OFF
         refreshModifierVisuals()
     }
 
@@ -286,11 +421,18 @@ class CodingToolbarView @JvmOverloads constructor(
                 shiftKey = shift
             )
         )
+        releaseArmedModifiers()
+    }
+
+    private fun pasteFromClipboard() {
+        listener?.onClipboardPaste()
+        releaseArmedModifiers()
     }
 
     private fun refreshModifierVisuals() {
         applyModifierStyle(ctrlButton, "Ctrl", ctrlState)
         applyModifierStyle(altButton, "Alt", altState)
+        applyModifierStyle(shiftButton, "Shift", shiftState)
     }
 
     private fun applyModifierStyle(view: TextView?, baseLabel: String, state: ModifierState) {
@@ -318,25 +460,27 @@ class CodingToolbarView @JvmOverloads constructor(
         parent: LinearLayout,
         label: String,
         accentText: Boolean = false,
+        compact: Boolean = false,
+        wide: Boolean = false,
         onLongClick: (() -> Unit)? = null,
         onClick: () -> Unit
     ): TextView {
         val dp = resources.displayMetrics.density
         val tv = TextView(context).apply {
             text = label
-            textSize = 12f
+            textSize = if (compact) 11f else 12f
             typeface = Typeface.MONOSPACE
             setTextColor(
                 ContextCompat.getColor(
                     context,
-                    if (accentText) R.color.accent_alert else R.color.text_primary
+                    if (accentText) R.color.accent_primary else R.color.text_primary
                 )
             )
             setBackgroundResource(R.drawable.bg_key_cap)
-            minWidth = (40 * dp).toInt()
+            minWidth = ((if (wide) 92 else if (compact) 29 else 40) * dp).toInt()
             minHeight = (36 * dp).toInt()
             gravity = android.view.Gravity.CENTER
-            setPadding((10 * dp).toInt(), (6 * dp).toInt(), (10 * dp).toInt(), (6 * dp).toInt())
+            setPadding((if (compact) 3 else 10) * dp.toInt(), (5 * dp).toInt(), (if (compact) 3 else 10) * dp.toInt(), (5 * dp).toInt())
             isClickable = true
             isFocusable = false
             setOnClickListener {
@@ -356,10 +500,38 @@ class CodingToolbarView @JvmOverloads constructor(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply {
-            marginEnd = (6 * dp).toInt()
+            marginEnd = ((if (compact) 3 else 6) * dp).toInt()
         }
         parent.addView(tv, lp)
         return tv
+    }
+
+    private fun addRepeatingKeyCap(parent: LinearLayout, label: String, action: () -> Unit) {
+        val key = addKeyCap(parent, label, compact = true) { }
+        var repeatStarted = false
+        val repeat = object : Runnable {
+            override fun run() {
+                repeatStarted = true
+                action()
+                repeatHandler.postDelayed(this, 70)
+            }
+        }
+        key.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    repeatStarted = false
+                    repeatHandler.postDelayed(repeat, 400)
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    repeatHandler.removeCallbacks(repeat)
+                    if (event.actionMasked == MotionEvent.ACTION_UP && !repeatStarted) action()
+                    true
+                }
+                else -> true
+            }
+        }
     }
 }
 `,
@@ -369,7 +541,7 @@ class CodingToolbarView @JvmOverloads constructor(
       name: 'JsInjector.kt',
       language: 'kotlin',
       category: 'kotlin',
-      summary: 'Installs built-in GeckoView WebExtension, bridges native KeyboardEvents and view modes over persistent Port messaging, and syncs Android ClipboardManager.',
+      summary: 'Bridges native KeyboardEvents and Android clipboard over the GeckoView WebExtension port and reports editor/chat focus for automatic IME switching.',
       content: `package ${config.packageName}
 
 import android.content.ClipData
@@ -409,6 +581,10 @@ class JsInjector(private val context: Context) {
     }
 
     private var installedExtension: WebExtension? = null
+    @Volatile
+    private var inputContextListener: ((String) -> Unit)? = null
+    @Volatile
+    private var latestInputContext: String? = null
     private val boundSessions = WeakHashMap<GeckoSession, Boolean>()
     private val activePorts = WeakHashMap<GeckoSession, WebExtension.Port>()
     private val pendingMessages = WeakHashMap<GeckoSession, MutableList<JSONObject>>()
@@ -470,6 +646,11 @@ class JsInjector(private val context: Context) {
         )
     }
 
+    fun setInputContextListener(listener: (String) -> Unit) {
+        inputContextListener = listener
+        latestInputContext?.let(listener)
+    }
+
     fun sendKeyEvent(session: GeckoSession, payload: KeyPayload) {
         val message = JSONObject().apply {
             put("type", "KEY_EVENT")
@@ -488,6 +669,22 @@ class JsInjector(private val context: Context) {
         val message = JSONObject().apply {
             put("type", "SET_VIEW_MODE")
             put("mode", mode.wireValue)
+        }
+        postToSession(session, message)
+    }
+
+    fun setUiScale(session: GeckoSession, scalePercent: Int) {
+        val message = JSONObject().apply {
+            put("type", "SET_UI_SCALE")
+            put("scalePercent", scalePercent.coerceIn(65, 100))
+        }
+        postToSession(session, message)
+    }
+
+    fun setWorkspaceContextId(session: GeckoSession, contextId: String) {
+        val message = JSONObject().apply {
+            put("type", "SET_CONTEXT_ID")
+            put("contextId", contextId)
         }
         postToSession(session, message)
     }
@@ -549,6 +746,13 @@ class JsInjector(private val context: Context) {
             }
             "BRIDGE_READY" -> {
                 Log.d(TAG, "Codespaces content bridge ready on \${json.optString("href")}")
+            }
+            "INPUT_CONTEXT" -> {
+                val context = json.optString("context")
+                if (context == "chat" || context == "system" || context == "code") {
+                    latestInputContext = context
+                    inputContextListener?.invoke(context)
+                }
             }
         }
     }

@@ -114,7 +114,7 @@ function renderLineTokens(line: string, language: CodeHighlighterProps['language
 
   if (language === 'yaml' || language === 'toml' || language === 'properties') {
     if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-      return <span className="text-[#FF4D00] font-semibold">{line}</span>;
+      return <span className="text-[#007ACC] font-semibold">{line}</span>;
     }
     const colonIdx = line.indexOf(language === 'yaml' ? ':' : '=');
     if (colonIdx > 0) {
@@ -154,7 +154,7 @@ function renderLineTokens(line: string, language: CodeHighlighterProps['language
       );
     } else if (keywords.has(token)) {
       nodes.push(
-        <span key={match.index} className="text-[#FF4D00] font-medium">
+        <span key={match.index} className="text-[#007ACC] font-medium">
           {token}
         </span>
       );

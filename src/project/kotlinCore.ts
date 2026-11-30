@@ -9,18 +9,21 @@ export function buildKotlinCoreFiles(config: ProjectConfig): ProjectFile[] {
       name: 'MainActivity.kt',
       language: 'kotlin',
       category: 'kotlin',
-      summary: 'Single-activity host coordinating GeckoView sessions, Multi-ID profile drawer, IME-pinned CodingToolbar, JS bridge, KeepAliveService, and in-app updates.',
+      summary: 'Single-activity host coordinating GeckoView sessions, the custom coding keyboard/system IME focus switch, keyboard collapse pill, clipboard shortcuts, profiles, and updates.',
       content: `package ${config.packageName}
 
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.LayoutInflater
-import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -194,6 +197,10 @@ class MainActivity : AppCompatActivity() {
             geckoManager.reloadActiveSession()
         }
 
+        binding.btnShowKeyboard.setOnClickListener {
+            setKeyboardMode(useSystemKeyboard = false)
+        }
+
         binding.codingToolbar.setListener(object : CodingToolbarView.ToolbarListener {
             override fun onKeyDispatched(payload: JsInjector.KeyPayload) {
                 geckoManager.activeSession?.let { session ->
@@ -207,22 +214,168 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            override fun onClipboardCopy() {
-                geckoManager.activeSession?.let { session ->
-                    jsInjector.captureToAndroidClipboard(session)
-                    Toast.makeText(this@MainActivity, "Synced selection to Android clipboard", Toast.LENGTH_SHORT).show()
-                }
+            override fun onToolbarAction(action: String) {
+                handleToolbarAction(action)
             }
 
-            override fun onCycleViewMode() {
-                cycleViewMode()
+            override fun onKeyboardModeChanged(useSystemKeyboard: Boolean) {
+                setKeyboardMode(useSystemKeyboard)
+            }
+
+            override fun onHideKeyboard() {
+                hideKeyboard()
             }
         })
+
+        jsInjector.setInputContextListener { inputContext ->
+            runOnUiThread {
+                when (inputContext) {
+                    "chat", "system" -> setKeyboardMode(useSystemKeyboard = true)
+                    "code" -> setKeyboardMode(useSystemKeyboard = false)
+                }
+            }
+        }
+        binding.codingToolbar.setKeyboardMode(useSystemKeyboard = false)
+    }
+
+    private fun setKeyboardMode(useSystemKeyboard: Boolean) {
+        val wasVisible = binding.codingToolbar.isVisible
+        binding.btnShowKeyboard.isVisible = false
+        binding.codingToolbar.isVisible = true
+        binding.codingToolbar.setKeyboardMode(useSystemKeyboard)
+        if (!wasVisible) {
+            binding.codingToolbar.alpha = 0f
+            binding.codingToolbar.animate().alpha(1f).setDuration(160).start()
+        }
+        val inputMethodManager = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        if (useSystemKeyboard) {
+            binding.geckoView.post {
+                inputMethodManager.showSoftInput(binding.geckoView, InputMethodManager.SHOW_IMPLICIT)
+            }
+        } else {
+            inputMethodManager.hideSoftInputFromWindow(binding.geckoView.windowToken, 0)
+        }
+    }
+
+    private fun hideKeyboard() {
+        val inputMethodManager = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        inputMethodManager.hideSoftInputFromWindow(binding.geckoView.windowToken, 0)
+        binding.codingToolbar.animate().alpha(0f).setDuration(160).withEndAction {
+            binding.codingToolbar.isVisible = false
+            binding.codingToolbar.alpha = 1f
+            binding.btnShowKeyboard.alpha = 0f
+            binding.btnShowKeyboard.isVisible = true
+            binding.btnShowKeyboard.animate().alpha(1f).setDuration(160).start()
+        }.start()
+    }
+
+    private fun handleToolbarAction(action: String) {
+        when (action) {
+            "layout-single" -> runCommandPalette("View: Single Editor Layout")
+            "layout-split-right" -> dispatchShortcut("\\\\", "Backslash", 220, ctrl = true)
+            "layout-split-down" -> {
+                dispatchShortcut("k", "KeyK", 75, ctrl = true)
+                binding.geckoView.postDelayed({
+                    dispatchShortcut("\\\\", "Backslash", 220, ctrl = true)
+                }, 100)
+            }
+            "layout-grid" -> runCommandPalette("View: Grid Editor Layout")
+            "layout-sidebar" -> dispatchShortcut("b", "KeyB", 66, ctrl = true)
+            "layout-focus-1" -> dispatchShortcut("1", "Digit1", 49, ctrl = true)
+            "layout-focus-2" -> dispatchShortcut("2", "Digit2", 50, ctrl = true)
+            "layout-focus-3" -> dispatchShortcut("3", "Digit3", 51, ctrl = true)
+            "layout-close" -> dispatchShortcut("w", "KeyW", 87, ctrl = true)
+            "terminal-toggle" -> dispatchShortcut("\`", "Backquote", 192, ctrl = true)
+            "terminal-new" -> dispatchShortcut("~", "Backquote", 192, ctrl = true, shift = true)
+            "terminal-split" -> dispatchShortcut("%", "Digit5", 53, ctrl = true, shift = true)
+            "terminal-maximize" -> runCommandPalette("Terminal: Toggle Maximized Panel")
+            "terminal-next" -> dispatchShortcut("PageDown", "PageDown", 34, ctrl = true)
+            "terminal-previous" -> dispatchShortcut("PageUp", "PageUp", 33, ctrl = true)
+            "terminal-profile" -> runCommandPalette("Terminal: Select Default Profile")
+        }
+    }
+
+    private fun dispatchShortcut(
+        key: String,
+        code: String,
+        keyCode: Int,
+        ctrl: Boolean = false,
+        shift: Boolean = false
+    ) {
+        geckoManager.activeSession?.let { session ->
+            jsInjector.sendKeyEvent(
+                session,
+                JsInjector.KeyPayload(key, code, keyCode, ctrlKey = ctrl, shiftKey = shift)
+            )
+        }
+    }
+
+    private fun runCommandPalette(command: String) {
+        val session = geckoManager.activeSession ?: return
+        dispatchShortcut("P", "KeyP", 80, ctrl = true, shift = true)
+        Handler(Looper.getMainLooper()).postDelayed({
+            command.forEach { character ->
+                val isUpper = character.isUpperCase()
+                val key = character.lowercaseChar()
+                val code = when {
+                    key.isLetter() -> "Key\${key.uppercase()}"
+                    character == ':' -> "Semicolon"
+                    else -> "Space"
+                }
+                val keyCode = when {
+                    key.isLetter() -> key.uppercaseChar().code
+                    character == ':' -> 186
+                    else -> 32
+                }
+                jsInjector.sendKeyEvent(
+                    session,
+                    JsInjector.KeyPayload(
+                        character.toString(),
+                        code,
+                        keyCode,
+                        shiftKey = isUpper || character == ':'
+                    )
+                )
+            }
+            jsInjector.sendKeyEvent(session, JsInjector.KeyPayload("Enter", "Enter", 13))
+        }, 350)
     }
 
     private fun setupDrawerControls() {
         binding.drawerProfiles.tvAppVersion.text =
             "v\${BuildConfig.VERSION_NAME} · \${BuildConfig.GITHUB_OWNER}/\${BuildConfig.GITHUB_REPO}"
+
+        binding.drawerProfiles.headerRepoPicker.setOnClickListener {
+            binding.drawerProfiles.repoPickerContent.isVisible =
+                !binding.drawerProfiles.repoPickerContent.isVisible
+        }
+        binding.drawerProfiles.headerUiScale.setOnClickListener {
+            binding.drawerProfiles.scaleControlContent.isVisible =
+                !binding.drawerProfiles.scaleControlContent.isVisible
+        }
+        binding.drawerProfiles.headerContainers.setOnClickListener {
+            binding.drawerProfiles.containerProfilesSection.isVisible =
+                !binding.drawerProfiles.containerProfilesSection.isVisible
+        }
+
+        fun applyScale(scale: Int) {
+            binding.drawerProfiles.tvUiScaleValue.text = "\${scale}%"
+            binding.drawerProfiles.sliderUiScale.value = scale.toFloat()
+            geckoManager.activeSession?.let { session ->
+                jsInjector.setUiScale(session, scale)
+            }
+        }
+        binding.drawerProfiles.sliderUiScale.addOnChangeListener { _, value, fromUser ->
+            if (fromUser) applyScale(value.toInt())
+        }
+        listOf(
+            binding.drawerProfiles.btnScale65 to 65,
+            binding.drawerProfiles.btnScale75 to 75,
+            binding.drawerProfiles.btnScale85 to 85,
+            binding.drawerProfiles.btnScale100 to 100
+        ).forEach { (button, scale) ->
+            button.setOnClickListener { applyScale(scale) }
+        }
 
         binding.drawerProfiles.btnPickGoogleId.setOnClickListener {
             binding.drawerLayout.closeDrawer(GravityCompat.START)
@@ -285,6 +438,9 @@ class MainActivity : AppCompatActivity() {
                 val active = state.activeProfile
                 binding.btnProfileMenu.text = active.name
                 geckoManager.activateProfile(active)
+                geckoManager.activeSession?.let { session ->
+                    jsInjector.setWorkspaceContextId(session, active.contextId)
+                }
                 renderProfileList(state.profiles, active.id)
             }
         }
@@ -309,7 +465,7 @@ class MainActivity : AppCompatActivity() {
         profiles.forEach { profile ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                setPadding(16, 14, 8, 14)
+                setPadding(10, 6, 4, 6)
                 setBackgroundColor(
                     ContextCompat.getColor(
                         context,
@@ -328,10 +484,10 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(
                     ContextCompat.getColor(
                         context,
-                        if (profile.id == activeId) R.color.accent_alert else R.color.text_primary
+                        if (profile.id == activeId) R.color.accent_primary else R.color.text_primary
                     )
                 )
-                textSize = 14f
+                textSize = 12f
             }
 
             val subtitle = TextView(this).apply {
@@ -341,7 +497,7 @@ class MainActivity : AppCompatActivity() {
                     "contextId: \${profile.contextId}"
                 }
                 setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
-                textSize = 11f
+                textSize = 9f
             }
 
             info.addView(title)
@@ -349,21 +505,21 @@ class MainActivity : AppCompatActivity() {
 
             val btnRename = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
                 text = "Rename"
-                textSize = 11f
+                textSize = 10f
                 setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
                 minWidth = 0
                 minimumWidth = 0
-                setPadding(12, 0, 12, 0)
+                setPadding(6, 0, 6, 0)
                 setOnClickListener { showRenameProfileDialog(profile) }
             }
 
             val btnDelete = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
                 text = "Del"
-                textSize = 11f
+                textSize = 10f
                 setTextColor(ContextCompat.getColor(context, R.color.accent_danger))
                 minWidth = 0
                 minimumWidth = 0
-                setPadding(12, 0, 12, 0)
+                setPadding(6, 0, 6, 0)
                 isEnabled = profiles.size > 1
                 alpha = if (profiles.size > 1) 1f else 0.35f
                 setOnClickListener { confirmDeleteProfile(profile) }
@@ -381,7 +537,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = 8
+                bottomMargin = 4
             }
             container.addView(row, lp)
         }

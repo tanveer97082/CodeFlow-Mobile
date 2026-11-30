@@ -6,7 +6,8 @@
 
 export interface ZipEntryInput {
   path: string;
-  content: string;
+  content: string | Uint8Array;
+  executable?: boolean;
 }
 
 const CRC32_TABLE = (() => {
@@ -56,7 +57,9 @@ export function buildZipArchive(
   for (const entry of entries) {
     const normalizedPath = entry.path.replace(/^\/+/, '');
     const nameBytes = encoder.encode(normalizedPath);
-    const dataBytes = encoder.encode(entry.content);
+    const dataBytes = typeof entry.content === 'string'
+      ? encoder.encode(entry.content)
+      : entry.content;
     const crc = computeCrc32(dataBytes);
     const size = dataBytes.length;
 
@@ -82,7 +85,7 @@ export function buildZipArchive(
     const centralHeader = new Uint8Array(46 + nameBytes.length);
     const cv = new DataView(centralHeader.buffer);
     cv.setUint32(0, 0x02014b50, true); // Central directory signature
-    cv.setUint16(4, 20, true); // Version made by
+    cv.setUint16(4, (3 << 8) | 20, true); // Unix, ZIP specification 2.0
     cv.setUint16(6, 20, true); // Version needed
     cv.setUint16(8, 0x0800, true); // UTF-8 flag
     cv.setUint16(10, 0, true); // STORE
@@ -96,7 +99,8 @@ export function buildZipArchive(
     cv.setUint16(32, 0, true); // Comment length
     cv.setUint16(34, 0, true); // Disk number start
     cv.setUint16(36, 0, true); // Internal attrs
-    cv.setUint32(38, 0, true); // External attrs
+    const unixMode = entry.executable ? 0o100755 : 0o100644;
+    cv.setUint32(38, (unixMode << 16) >>> 0, true);
     cv.setUint32(42, localOffset, true); // Relative offset of local header
     centralHeader.set(nameBytes, 46);
 

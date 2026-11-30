@@ -35,7 +35,7 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
 
     <application
         android:allowBackup="false"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
@@ -117,7 +117,7 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
       name: 'colors.xml',
       language: 'xml',
       category: 'resources',
-      summary: 'VS Code pure-dark palette (#000000 & #1E1E1E) with crisp hairline borders and high-alertness vermilion accent.',
+      summary: 'VS Code pure-dark palette (#000000 and #1E1E1E) with crisp dividers and a restrained steel-blue focus accent.',
       content: `<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="oled_black">#000000</color>
@@ -128,7 +128,7 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
     <color name="hairline_border">#2B2B2B</color>
     <color name="text_primary">#FFFFFF</color>
     <color name="text_secondary">#9D9D9D</color>
-    <color name="accent_alert">#FF4D00</color>
+    <color name="accent_primary">#007ACC</color>
     <color name="accent_active">#22C55E</color>
     <color name="accent_danger">#EF4444</color>
 </resources>
@@ -143,7 +143,7 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
       content: `<?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <style name="Theme.CodeGecko" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">@color/accent_alert</item>
+        <item name="colorPrimary">@color/accent_primary</item>
         <item name="colorOnPrimary">@color/oled_black</item>
         <item name="colorSurface">@color/vscode_surface</item>
         <item name="colorOnSurface">@color/text_primary</item>
@@ -167,7 +167,7 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
         <item name="android:background">@color/vscode_surface</item>
         <item name="colorSurface">@color/vscode_surface</item>
         <item name="colorOnSurface">@color/text_primary</item>
-        <item name="colorPrimary">@color/accent_alert</item>
+        <item name="colorPrimary">@color/accent_primary</item>
     </style>
 </resources>
 `,
@@ -202,6 +202,27 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
 `,
     },
     {
+      path: 'app/src/main/res/drawable/ic_launcher.xml',
+      name: 'ic_launcher.xml',
+      language: 'xml',
+      category: 'resources',
+      summary: 'Monochrome launcher icon with steel-blue code brackets.',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#000000"
+        android:pathData="M0,0h48v48h-48z" />
+    <path
+        android:fillColor="#007ACC"
+        android:pathData="M19,12L7,24l12,12l3,-3L13,24l9,-9zM29,12l-3,3l9,9l-9,9l3,3l12,-12z" />
+</vector>
+`,
+    },
+    {
       path: 'app/src/main/res/drawable/bg_key_cap.xml',
       name: 'bg_key_cap.xml',
       language: 'xml',
@@ -227,11 +248,11 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
       name: 'bg_key_cap_active.xml',
       language: 'xml',
       category: 'resources',
-      summary: 'High-alertness vermilion keycap state for sticky Ctrl/Alt modifiers and active triggers.',
+      summary: 'Steel-blue keycap state for sticky Ctrl/Alt modifiers and active triggers.',
       content: `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="@color/accent_alert" />
+    <solid android:color="@color/accent_primary" />
     <corners android:radius="4dp" />
 </shape>
 `,
@@ -241,7 +262,7 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
       name: 'activity_main.xml',
       language: 'xml',
       category: 'resources',
-      summary: 'Edge-to-edge pure-black layout with ultra-compact VS Code chrome strip, full-bleed GeckoView, IME-pinned CodingToolbarView, and slide-out Repo/Multi-ID drawer.',
+      summary: 'Edge-to-edge black layout with full-bleed GeckoView, four-row coding keyboard, IME-pinned control strip, keyboard restore pill, and profile drawer.',
       content: `<?xml version="1.0" encoding="utf-8"?>
 <androidx.drawerlayout.widget.DrawerLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -307,7 +328,7 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
                 android:minWidth="0dp"
                 android:paddingHorizontal="6dp"
                 android:text="Close Auth"
-                android:textColor="@color/accent_alert"
+                android:textColor="@color/accent_primary"
                 android:textSize="11sp"
                 android:visibility="gone" />
 
@@ -351,7 +372,7 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
             android:layout_height="2dp"
             android:max="100"
             android:progressDrawable="@android:drawable/progress_horizontal"
-            android:progressTint="@color/accent_alert"
+            android:progressTint="@color/accent_primary"
             android:visibility="gone" />
 
         <!-- Edge-to-Edge Real Desktop VS Code / GitHub Codespaces GeckoView Canvas -->
@@ -388,6 +409,26 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
                 app:backgroundTint="@color/vscode_surface"
                 app:cornerRadius="4dp"
                 app:strokeColor="@color/hairline_border" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnShowKeyboard"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="40dp"
+                android:layout_height="30dp"
+                android:layout_gravity="bottom|end"
+                android:layout_margin="8dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="4dp"
+                android:contentDescription="Show coding keyboard"
+                android:text="⌃"
+                android:textColor="@color/accent_primary"
+                android:textSize="16sp"
+                android:visibility="gone"
+                app:backgroundTint="@color/vscode_surface"
+                app:cornerRadius="15dp"
+                app:strokeColor="@color/hairline_border" />
         </FrameLayout>
 
         <!-- Native VS Code Coding Toolbar pinned directly above Android IME -->
@@ -402,7 +443,7 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
     <include
         android:id="@+id/drawerProfiles"
         layout="@layout/drawer_profiles"
-        android:layout_width="316dp"
+        android:layout_width="280dp"
         android:layout_height="match_parent"
         android:layout_gravity="start" />
 
@@ -414,7 +455,7 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
       name: 'view_coding_toolbar.xml',
       language: 'xml',
       category: 'resources',
-      summary: 'Compact VS Code dark two-row coding bar with Explorer, Split Pane, Sidebar, Terminal, Command Palette, Copilot, modifiers, arrows, and symbols.',
+      summary: 'Four-row QWERTY coding keyboard with an action strip, dropdown workspace controls, IME toggle, and pinned keyboard-collapse control.',
       content: `<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -428,39 +469,123 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
         android:layout_height="1dp"
         android:background="@color/hairline_border" />
 
-    <!-- Row 1: Direct Desktop VS Code Layout Triggers (Explorer, Split, Sidebar, Terminal, Palette, Copilot) -->
-    <HorizontalScrollView
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:clipToPadding="false"
-        android:paddingHorizontal="4dp"
-        android:paddingTop="4dp"
-        android:scrollbars="none">
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-        <LinearLayout
-            android:id="@+id/rowShortcuts"
-            android:layout_width="wrap_content"
+        <HorizontalScrollView
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
+            android:layout_weight="1"
+            android:clipToPadding="false"
+            android:paddingHorizontal="4dp"
+            android:paddingTop="4dp"
+            android:scrollbars="none">
 
-    <!-- Row 2: Sticky Modifiers, Navigation Arrows, Coding Symbols -->
-    <HorizontalScrollView
+            <LinearLayout
+                android:id="@+id/rowControls"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <TextView
+            android:id="@+id/btnKeyboardMode"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:contentDescription="Toggle system or coding keyboard"
+            android:gravity="center"
+            android:paddingHorizontal="7dp"
+            android:text="⌨ Sys"
+            android:textColor="@color/accent_primary"
+            android:textSize="10sp"
+            android:fontFamily="monospace" />
+
+        <TextView
+            android:id="@+id/btnHideKeyboard"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:contentDescription="Hide keyboard"
+            android:gravity="center"
+            android:text="⌄"
+            android:textColor="@color/text_primary"
+            android:textSize="20sp"
+            android:fontFamily="monospace" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/keyboardRows"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:clipToPadding="false"
-        android:paddingHorizontal="4dp"
-        android:paddingTop="4dp"
-        android:scrollbars="none">
+        android:orientation="vertical">
 
-        <LinearLayout
-            android:id="@+id/rowKeys"
-            android:layout_width="wrap_content"
+        <HorizontalScrollView
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
+            android:clipToPadding="false"
+            android:paddingHorizontal="4dp"
+            android:paddingTop="3dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/rowDigits"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clipToPadding="false"
+            android:paddingHorizontal="4dp"
+            android:paddingTop="3dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/rowTop"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clipToPadding="false"
+            android:paddingHorizontal="4dp"
+            android:paddingTop="3dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/rowMiddle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clipToPadding="false"
+            android:paddingHorizontal="4dp"
+            android:paddingTop="3dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/rowBottom"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+    </LinearLayout>
 
 </LinearLayout>
 `,
@@ -470,11 +595,11 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
       name: 'drawer_profiles.xml',
       language: 'xml',
       category: 'resources',
-      summary: 'VS Code dark (#000000/#1E1E1E) slide-out drawer with GitHub Repository & Codespace Picker, Quick Open Repo bar, 65%-100% UI Scale slider, Multi-ID contextId switcher, Google ID Picker, KeepAlive, and Auto-Update.',
+      summary: 'Compact VS Code dark drawer with collapsible repository, scale, and contextId sections plus Google ID, KeepAlive, and update controls.',
       content: `<?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="316dp"
+    android:layout_width="280dp"
     android:layout_height="match_parent"
     android:background="@color/oled_black"
     android:fillViewport="true"
@@ -485,7 +610,7 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
         android:layout_height="wrap_content"
         android:background="@color/oled_black"
         android:orientation="vertical"
-        android:padding="12dp">
+        android:padding="8dp">
 
         <!-- Drawer Header -->
         <TextView
@@ -493,7 +618,7 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
             android:layout_height="wrap_content"
             android:text="@string/drawer_title"
             android:textColor="@color/text_primary"
-            android:textSize="16sp"
+            android:textSize="14sp"
             android:textStyle="bold" />
 
         <TextView
@@ -503,29 +628,39 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
             android:layout_marginTop="2dp"
             android:fontFamily="monospace"
             android:text="contextId: gh_container_id1"
-            android:textColor="@color/accent_alert"
+            android:textColor="@color/accent_primary"
             android:textSize="11sp" />
 
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:layout_marginVertical="10dp"
+            android:layout_marginVertical="6dp"
             android:background="@color/hairline_border" />
 
         <!-- 1. GitHub Repository & Codespace Picker -->
         <TextView
+            android:id="@+id/headerRepoPicker"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:clickable="true"
+            android:focusable="true"
             android:fontFamily="monospace"
             android:text="@string/section_repo_picker"
             android:textColor="@color/text_secondary"
             android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:paddingVertical="6dp" />
+
+        <LinearLayout
+            android:id="@+id/repoPickerContent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone"
+            android:orientation="vertical">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
             android:orientation="horizontal">
 
             <com.google.android.material.button.MaterialButton
@@ -620,7 +755,7 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
                     android:text="@string/action_open_codespace"
                     android:textColor="@color/oled_black"
                     android:textSize="11sp"
-                    app:backgroundTint="@color/accent_alert"
+                    app:backgroundTint="@color/accent_primary"
                     app:cornerRadius="4dp" />
             </LinearLayout>
 
@@ -631,6 +766,7 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
                 android:layout_marginTop="6dp"
                 android:orientation="vertical" />
         </LinearLayout>
+        </LinearLayout>
 
         <View
             android:layout_width="match_parent"
@@ -640,10 +776,14 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
 
         <!-- 2. Pinch-Free Desktop VS Code UI Scale / Zoom Control (65% - 100%) -->
         <LinearLayout
+            android:id="@+id/headerUiScale"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:clickable="true"
+            android:focusable="true"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingVertical="6dp">
 
             <TextView
                 android:layout_width="0dp"
@@ -661,10 +801,17 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"
                 android:text="80%"
-                android:textColor="@color/accent_alert"
+                android:textColor="@color/accent_primary"
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/scaleControlContent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone"
+            android:orientation="vertical">
 
         <com.google.android.material.slider.Slider
             android:id="@+id/sliderUiScale"
@@ -674,10 +821,10 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
             android:value="80"
             android:valueFrom="65"
             android:valueTo="100"
-            app:thumbColor="@color/accent_alert"
+            app:thumbColor="@color/accent_primary"
             app:tickColorActive="@color/oled_black"
             app:tickColorInactive="@color/hairline_border"
-            app:trackColorActive="@color/accent_alert"
+            app:trackColorActive="@color/accent_primary"
             app:trackColorInactive="@color/vscode_surface" />
 
         <LinearLayout
@@ -756,6 +903,7 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
                 app:cornerRadius="4dp"
                 app:strokeColor="@color/hairline_border" />
         </LinearLayout>
+        </LinearLayout>
 
         <View
             android:layout_width="match_parent"
@@ -765,13 +913,23 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
 
         <!-- 3. Multi-ID GitHub Containers (Isolated contextId) -->
         <TextView
+            android:id="@+id/headerContainers"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:clickable="true"
+            android:focusable="true"
             android:fontFamily="monospace"
             android:text="@string/section_containers"
             android:textColor="@color/text_secondary"
             android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:paddingVertical="6dp" />
+
+        <LinearLayout
+            android:id="@+id/containerProfilesSection"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
 
         <LinearLayout
             android:id="@+id/containerProfileList"
@@ -790,7 +948,7 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
             android:text="@string/pick_google_id"
             android:textColor="@color/oled_black"
             android:textSize="12sp"
-            app:backgroundTint="@color/accent_alert"
+            app:backgroundTint="@color/accent_primary"
             app:cornerRadius="4dp" />
 
         <com.google.android.material.button.MaterialButton
@@ -807,6 +965,7 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
             app:backgroundTint="@color/vscode_surface"
             app:cornerRadius="4dp"
             app:strokeColor="@color/hairline_border" />
+        </LinearLayout>
 
         <View
             android:layout_width="match_parent"
@@ -879,7 +1038,7 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
         android:fontFamily="monospace"
-        android:textColor="@color/accent_alert"
+        android:textColor="@color/accent_primary"
         android:textSize="11sp" />
 
     <ScrollView
@@ -906,7 +1065,7 @@ export function buildManifestAndResources(config: ProjectConfig): ProjectFile[] 
         android:layout_height="4dp"
         android:layout_marginTop="12dp"
         android:max="100"
-        android:progressTint="@color/accent_alert"
+        android:progressTint="@color/accent_primary"
         android:visibility="gone" />
 
     <TextView

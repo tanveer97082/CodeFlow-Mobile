@@ -34,9 +34,9 @@ const ARCHITECTURE_PILLARS = [
     fileSuffix: 'CodingToolbarView.kt',
     secondarySuffix: 'JsInjector.kt',
     mechanism:
-      'ViewBinding + WindowInsetsCompat.Type.ime() pins CodingToolbarView directly above the Android soft keyboard with zero Compose SurfaceView flicker. JsInjector installs a bundled GeckoView WebExtension (assets/extensions/codespace_bridge/) and communicates over a persistent WebExtension.Port.',
+      'A four-row QWERTY coding keyboard sits above the Android IME with sticky Ctrl/Alt/Shift modifiers, VS Code Layouts and Terminal menus, clipboard actions, and an animated collapse pill. The WebExtension reports focused input context so Copilot/chat automatically selects the phone IME while editor/terminal returns to coding mode.',
     outcome:
-      'Real DOM KeyboardEvents land reliably in Monaco (.inputarea) and xterm (.xterm-helper-textarea), alongside bidirectional Android ClipboardManager sync and live Code, Terminal, and Full Screen CSS modes.',
+      'Keyboard shortcuts dispatch to Monaco (.inputarea) and xterm (.xterm-helper-textarea), clipboard text synchronizes through Android ClipboardManager, and the toolbar can switch input modes or collapse for full-screen code.',
   },
   {
     index: '04',
@@ -67,6 +67,16 @@ const ARCHITECTURE_PILLARS = [
       'CredentialAuthManager invokes Android Credential Manager (androidx.credentials + googleid) to display signed-in phone Google accounts and auto-populate GitHub login forms via JsInjector. GeckoManager bridges GeckoSession.autofillSession to Android AutofillManager, wires GeckoRuntime.ActivityDelegate for FIDO2 Passkeys, and swaps to a clean Desktop Chrome UA on accounts.google.com inside the same contextId.',
     outcome:
       'One-tap Google ID account container creation, native Google Password Manager autofill for passwords and 2FA codes, working GitHub Passkeys, and zero 403 disallowed_useragent errors on Continue with Google.',
+  },
+  {
+    index: '07',
+    title: 'Copilot Agent Workspace & Context-Keyed Splitters',
+    fileSuffix: 'codespace_bridge/content.js',
+    secondarySuffix: 'codespace_bridge/styles.css',
+    mechanism:
+      'The Android app retains Codespaces’ native Copilot Agent stream, session history, and change-review actions. The extension adds 16px touch targets to native editor/sidebar/terminal sashes, double-tap 50/50 reset, pane maximize controls, and saves each sash ratio under the active Gecko contextId.',
+    outcome:
+      'Editor, Explorer, terminal, and Agent layouts remain touch-resizable and restore independently per account container. The drawer uses compact collapsible repository, scale, and container sections with a monochrome steel-blue focus palette.',
   },
 ];
 
@@ -127,7 +137,7 @@ export function ArchitectureView({
                 <button
                   type="button"
                   onClick={() => onJumpToFile(pillar.fileSuffix)}
-                  className="inline-flex items-center gap-1 font-mono text-xs font-medium text-[#FF4D00] hover:underline whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center gap-1 font-mono text-xs font-medium text-[#007ACC] hover:underline whitespace-nowrap cursor-pointer"
                 >
                   <span>{pillar.fileSuffix}</span>
                   <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />

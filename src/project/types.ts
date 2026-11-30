@@ -16,6 +16,7 @@ export interface ProjectFile {
   category: FileCategory;
   summary: string;
   content: string;
+  binary?: boolean;
 }
 
 export const DEFAULT_PROJECT_CONFIG: ProjectConfig = {

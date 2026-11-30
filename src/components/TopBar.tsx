@@ -22,7 +22,7 @@ export function TopBar({ activeTab, onSelectTab, onDownloadZip }: TopBarProps) {
         <button
           type="button"
           onClick={() => onSelectTab('source')}
-          className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 hover:text-[#FF4D00] transition-colors cursor-pointer"
+          className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 hover:text-[#007ACC] transition-colors cursor-pointer"
         >
           CodeGecko
         </button>
@@ -50,7 +50,7 @@ export function TopBar({ activeTab, onSelectTab, onDownloadZip }: TopBarProps) {
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[#FF4D00]"
+                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[#007ACC]"
                   />
                 )}
               </button>
@@ -63,7 +63,7 @@ export function TopBar({ activeTab, onSelectTab, onDownloadZip }: TopBarProps) {
           <button
             type="button"
             onClick={onDownloadZip}
-            className="inline-flex h-9 items-center gap-2 rounded-md bg-white px-4 text-xs font-semibold text-black whitespace-nowrap shrink-0 hover:bg-[#FF4D00] hover:text-black transition-colors cursor-pointer"
+            className="inline-flex h-9 items-center gap-2 rounded-md bg-white px-4 text-xs font-semibold text-black whitespace-nowrap shrink-0 hover:bg-[#007ACC] hover:text-black transition-colors cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Download ZIP</span>
@@ -92,7 +92,7 @@ export function TopBar({ activeTab, onSelectTab, onDownloadZip }: TopBarProps) {
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute inset-x-3 bottom-0 h-[2px] bg-[#FF4D00]"
+                  className="absolute inset-x-3 bottom-0 h-[2px] bg-[#007ACC]"
                 />
               )}
             </button>

@@ -53,13 +53,45 @@ export function buildExtensionAndCiFiles(_config: ProjectConfig): ProjectFile[] 
       name: 'content.js',
       language: 'javascript',
       category: 'extension',
-      summary: 'Content script connected via GeckoView Port dispatching genuine KeyboardEvents into Monaco/xterm, Clipboard Bridge, and View Mode toggling.',
+      summary: 'Content script dispatching Monaco/xterm KeyboardEvents, bridging clipboard text, and reporting editor/chat focus for native keyboard switching.',
       content: `(function () {
   if (window.__codeGeckoBridgeInitialized) return;
   window.__codeGeckoBridgeInitialized = true;
 
   const NATIVE_APP = "codegecko_bridge";
   let port = null;
+  let lastInputContext = null;
+  let workspaceContextId = "default";
+  function workspaceLayoutKey() {
+    return "codegecko-workspace-layout-v1:" + workspaceContextId + ":" + location.hostname;
+  }
+  const watchedSashes = new WeakSet();
+  const enhancedPaneTitles = new WeakSet();
+  let layoutRestorePending = true;
+
+  function reportInputContext(target) {
+    if (!target || !target.matches) return;
+    const chatInput = target.matches(
+      '.chat-input-container textarea, .chat-input textarea, .interactive-session .monaco-editor textarea, .inline-chat-input textarea, .inlineChatInput textarea, [class*="inline-chat"] textarea, textarea[placeholder*="copilot" i], textarea[aria-label*="chat" i], textarea[aria-label*="prompt" i], textarea[placeholder*="ask" i], [data-testid*="chat"] textarea, [data-testid*="copilot"] textarea'
+    ) || Boolean(target.closest(
+      '.chat-input-container, .chat-input, .interactive-session, .inline-chat-input, .inlineChatInput, [class*="inline-chat"], [data-testid*="chat"], [data-testid*="copilot"]'
+    ));
+    const codeInput = target.matches(
+      '.monaco-editor textarea.inputarea, .xterm-helper-textarea, textarea.inputarea'
+    ) || Boolean(target.closest('.monaco-editor, .xterm, .terminal'));
+    const context = chatInput ? "chat" : codeInput ? "code" : "system";
+    if (context === lastInputContext) return;
+    lastInputContext = context;
+    if (port) port.postMessage({ type: "INPUT_CONTEXT", context });
+  }
+
+  function focusChatInput() {
+    const target = document.querySelector(
+      '.chat-input-container textarea, .chat-input textarea, .interactive-session .monaco-editor textarea, .inline-chat-input textarea, .inlineChatInput textarea, [class*="inline-chat"] textarea, textarea[placeholder*="copilot" i], textarea[aria-label*="chat" i], textarea[aria-label*="prompt" i], textarea[placeholder*="ask" i], [data-testid*="chat"] textarea, [data-testid*="copilot"] textarea'
+    );
+    if (target && typeof target.focus === "function") target.focus({ preventScroll: true });
+    reportInputContext(target || document.activeElement);
+  }
 
   function connectPort() {
     try {
@@ -70,6 +102,7 @@ export function buildExtensionAndCiFiles(_config: ProjectConfig): ProjectFile[] 
         setTimeout(connectPort, 1500);
       });
       port.postMessage({ type: "BRIDGE_READY", href: window.location.href });
+      reportInputContext(document.activeElement);
     } catch (err) {
       console.error("[CodeGecko] Native port connection error:", err);
     }
@@ -158,17 +191,28 @@ export function buildExtensionAndCiFiles(_config: ProjectConfig): ProjectFile[] 
     if (typeof target.focus === "function") {
       target.focus({ preventScroll: true });
     }
-    const inserted = document.execCommand("insertText", false, text);
-    if (!inserted) {
-      const dt = new DataTransfer();
-      dt.setData("text/plain", text);
-      target.dispatchEvent(
-        new ClipboardEvent("paste", {
-          clipboardData: dt,
-          bubbles: true,
-          cancelable: true
-        })
-      );
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", text);
+    const pasteEvent = new ClipboardEvent("paste", {
+      clipboardData,
+      bubbles: true,
+      cancelable: true,
+      composed: true
+    });
+    const notCanceled = target.dispatchEvent(pasteEvent);
+    if (notCanceled && !document.execCommand("insertText", false, text) &&
+      (target.tagName === "TEXTAREA" || target.tagName === "INPUT")) {
+      const start = target.selectionStart || 0;
+      const end = target.selectionEnd || 0;
+      const current = target.value || "";
+      target.value = current.slice(0, start) + text + current.slice(end);
+      target.selectionStart = target.selectionEnd = start + text.length;
+      target.dispatchEvent(new InputEvent("input", {
+        data: text,
+        inputType: "insertFromPaste",
+        bubbles: true,
+        cancelable: true
+      }));
     }
   }
 
@@ -192,6 +236,141 @@ export function buildExtensionAndCiFiles(_config: ProjectConfig): ProjectFile[] 
     document.documentElement.style.zoom = factor;
     // Trigger VS Code workbench re-layout so Activity Bar, Explorer & Split Panes fit accurately
     window.dispatchEvent(new Event("resize"));
+  }
+
+  function getSashAxis(sash) {
+    return sash.classList.contains("vertical") ? "x" : "y";
+  }
+
+  function getSashRatio(sash) {
+    const previous = sash.previousElementSibling;
+    const next = sash.nextElementSibling;
+    if (!previous || !next) return null;
+    const previousRect = previous.getBoundingClientRect();
+    const nextRect = next.getBoundingClientRect();
+    const axis = getSashAxis(sash);
+    const before = axis === "x" ? previousRect.width : previousRect.height;
+    const after = axis === "x" ? nextRect.width : nextRect.height;
+    const total = before + after;
+    return total > 0 ? before / total : null;
+  }
+
+  function saveWorkspaceLayout() {
+    const ratios = Array.from(document.querySelectorAll(".monaco-workbench .monaco-sash"))
+      .map((sash, index) => {
+        const ratio = getSashRatio(sash);
+        return ratio === null ? null : {
+          index,
+          axis: getSashAxis(sash),
+          ratio: Math.max(0.15, Math.min(0.85, ratio))
+        };
+      })
+      .filter(Boolean);
+    const root = document.documentElement;
+    const maximizedPane = ["sidebar", "panel", "editor"].find((name) =>
+      root.classList.contains("cg-max-" + name)
+    ) || null;
+    try {
+      localStorage.setItem(workspaceLayoutKey(), JSON.stringify({ ratios, maximizedPane }));
+    } catch (error) {
+      console.warn("[CodeGecko] Unable to persist workspace sash ratios:", error);
+    }
+  }
+
+  function restoreWorkspaceLayout() {
+    let savedLayout = null;
+    try {
+      savedLayout = JSON.parse(localStorage.getItem(workspaceLayoutKey()) || "null");
+    } catch (error) {
+      console.warn("[CodeGecko] Unable to read workspace sash ratios:", error);
+      layoutRestorePending = false;
+      return;
+    }
+    const ratios = Array.isArray(savedLayout) ? savedLayout : savedLayout?.ratios;
+    if (!Array.isArray(ratios)) {
+      document.documentElement.classList.remove("cg-max-sidebar", "cg-max-panel", "cg-max-editor");
+      layoutRestorePending = false;
+      return;
+    }
+    const sashes = document.querySelectorAll(".monaco-workbench .monaco-sash");
+    if (sashes.length === 0) return;
+    const maximizedPane = savedLayout && ["sidebar", "panel", "editor"].includes(savedLayout.maximizedPane)
+      ? savedLayout.maximizedPane
+      : null;
+    document.documentElement.classList.remove("cg-max-sidebar", "cg-max-panel", "cg-max-editor");
+    if (maximizedPane) document.documentElement.classList.add("cg-max-" + maximizedPane);
+    sashes.forEach((sash, index) => {
+      const saved = ratios.find((entry) => entry && entry.index === index && entry.axis === getSashAxis(sash));
+      const previous = sash.previousElementSibling;
+      const next = sash.nextElementSibling;
+      if (!saved || typeof saved.ratio !== "number" || !previous || !next) return;
+      const ratio = Math.max(0.15, Math.min(0.85, saved.ratio));
+      const axis = getSashAxis(sash);
+      previous.style.flexBasis = (ratio * 100) + "%";
+      next.style.flexBasis = ((1 - ratio) * 100) + "%";
+      previous.style.flexGrow = "0";
+      next.style.flexGrow = "0";
+      if (axis === "x") {
+        previous.style.minWidth = "0";
+        next.style.minWidth = "0";
+      } else {
+        previous.style.minHeight = "0";
+        next.style.minHeight = "0";
+      }
+    });
+    layoutRestorePending = false;
+    window.dispatchEvent(new Event("resize"));
+  }
+
+  function installWorkspaceEnhancements() {
+    document.querySelectorAll(".monaco-workbench .monaco-sash").forEach((sash) => {
+      if (watchedSashes.has(sash)) return;
+      watchedSashes.add(sash);
+      sash.addEventListener("pointerup", saveWorkspaceLayout, { passive: true });
+      sash.addEventListener("dblclick", () => {
+        const previous = sash.previousElementSibling;
+        const next = sash.nextElementSibling;
+        if (previous && next) {
+          previous.style.flexBasis = "50%";
+          next.style.flexBasis = "50%";
+          previous.style.flexGrow = "0";
+          next.style.flexGrow = "0";
+          window.dispatchEvent(new Event("resize"));
+          saveWorkspaceLayout();
+        }
+      });
+    });
+
+    const titleSelectors = [
+      ".monaco-workbench .part.sidebar .title",
+      ".monaco-workbench .part.panel .title",
+      ".monaco-workbench .part.editor .editor-group-container > .title"
+    ];
+    document.querySelectorAll(titleSelectors.join(",")).forEach((title) => {
+      if (enhancedPaneTitles.has(title)) return;
+      enhancedPaneTitles.add(title);
+      const pane = title.closest(".part");
+      if (!pane) return;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "cg-pane-maximize";
+      button.setAttribute("aria-label", "Maximize or restore pane");
+      button.textContent = "⤢";
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const paneClass = ["sidebar", "panel", "editor"].find((name) => pane.classList.contains(name));
+        if (!paneClass) return;
+        const root = document.documentElement;
+        const wasMaximized = root.classList.contains("cg-max-" + paneClass);
+        root.classList.remove("cg-max-sidebar", "cg-max-panel", "cg-max-editor");
+        if (!wasMaximized) root.classList.add("cg-max-" + paneClass);
+        button.textContent = wasMaximized ? "⤢" : "⤡";
+        window.dispatchEvent(new Event("resize"));
+        saveWorkspaceLayout();
+      });
+      title.appendChild(button);
+    });
+    if (layoutRestorePending) restoreWorkspaceLayout();
   }
 
   function autofillEmailInput(email) {
@@ -232,15 +411,17 @@ export function buildExtensionAndCiFiles(_config: ProjectConfig): ProjectFile[] 
     switch (msg.type) {
       case "KEY_EVENT":
         dispatchSyntheticKey(msg);
+        if (msg.ctrlKey && String(msg.key).toLowerCase() === "i") {
+          setTimeout(focusChatInput, 350);
+        } else {
+          setTimeout(() => reportInputContext(document.activeElement), 80);
+        }
         break;
       case "CLIPBOARD_PASTE":
         insertClipboardText(msg.text || "");
         break;
       case "CLIPBOARD_CAPTURE": {
-        const selected = window.getSelection ? window.getSelection().toString() : "";
-        if (selected && port) {
-          port.postMessage({ type: "CLIPBOARD_WRITE", text: selected });
-        }
+        document.execCommand("copy");
         break;
       }
       case "AUTOFILL_EMAIL":
@@ -248,6 +429,13 @@ export function buildExtensionAndCiFiles(_config: ProjectConfig): ProjectFile[] 
         break;
       case "SET_UI_SCALE":
         applyUiScale(msg.scalePercent || 80);
+        break;
+      case "SET_CONTEXT_ID":
+        if (typeof msg.contextId === "string" && msg.contextId.length > 0) {
+          workspaceContextId = msg.contextId;
+          layoutRestorePending = true;
+          restoreWorkspaceLayout();
+        }
         break;
       case "SET_VIEW_MODE":
         applyViewMode(msg.mode || "code");
@@ -257,15 +445,34 @@ export function buildExtensionAndCiFiles(_config: ProjectConfig): ProjectFile[] 
     }
   }
 
-  // Sync user copy events inside VS Code back to Android's native ClipboardManager
-  document.addEventListener("copy", () => {
+  function syncClipboardEvent(event) {
+    const eventText = event.clipboardData && event.clipboardData.getData("text/plain");
+    const selectionText = window.getSelection ? window.getSelection().toString() : "";
     setTimeout(() => {
-      const text = window.getSelection ? window.getSelection().toString() : "";
+      const text = eventText || selectionText;
       if (text && port) {
         port.postMessage({ type: "CLIPBOARD_WRITE", text });
       }
     }, 40);
+  }
+
+  document.addEventListener("copy", syncClipboardEvent);
+  document.addEventListener("cut", syncClipboardEvent);
+
+  document.addEventListener("focusin", (event) => {
+    reportInputContext(event.target);
+  }, true);
+
+  document.addEventListener("focusout", () => {
+    setTimeout(() => reportInputContext(document.activeElement), 50);
+  }, true);
+
+  const workbenchObserver = new MutationObserver(() => {
+    installWorkspaceEnhancements();
   });
+  workbenchObserver.observe(document.documentElement, { childList: true, subtree: true });
+  installWorkspaceEnhancements();
+  setTimeout(restoreWorkspaceLayout, 1000);
 
   applyViewMode("code");
   connectPort();
@@ -315,6 +522,99 @@ html.cg-mode-terminal .monaco-workbench .part.panel {
 html.cg-mode-terminal .xterm-viewport {
   background-color: #000000 !important;
 }
+
+/* Preserve VS Code's native sash behavior while expanding touch targets. */
+.monaco-workbench .monaco-sash.vertical {
+  width: 16px !important;
+  margin-left: -6px !important;
+  z-index: 20 !important;
+  touch-action: none !important;
+}
+
+.monaco-workbench .monaco-sash.horizontal {
+  height: 16px !important;
+  margin-top: -6px !important;
+  z-index: 20 !important;
+  touch-action: none !important;
+}
+
+.monaco-workbench .monaco-sash::after {
+  position: absolute !important;
+  content: "" !important;
+  display: block !important;
+  background: #2A2A2A !important;
+  transition: background-color 120ms ease !important;
+  pointer-events: none !important;
+}
+
+.monaco-workbench .monaco-sash.vertical::after {
+  top: 0 !important;
+  bottom: 0 !important;
+  left: 50% !important;
+  width: 1px !important;
+  transform: translateX(-50%) !important;
+}
+
+.monaco-workbench .monaco-sash.horizontal::after {
+  left: 0 !important;
+  right: 0 !important;
+  top: 50% !important;
+  height: 1px !important;
+  transform: translateY(-50%) !important;
+}
+
+.monaco-workbench .monaco-sash:hover::after,
+.monaco-workbench .monaco-sash.active::after {
+  background: #007ACC !important;
+}
+
+.cg-pane-maximize {
+  width: 24px !important;
+  height: 24px !important;
+  margin-left: auto !important;
+  border: 0 !important;
+  border-radius: 3px !important;
+  background: transparent !important;
+  color: #8E8E93 !important;
+  font: 16px/24px monospace !important;
+  text-align: center !important;
+  cursor: pointer !important;
+}
+
+.cg-pane-maximize:hover {
+  background: #1E1E1E !important;
+  color: #FFFFFF !important;
+}
+
+html.cg-max-sidebar .monaco-workbench .part.sidebar,
+html.cg-max-panel .monaco-workbench .part.panel,
+html.cg-max-editor .monaco-workbench .part.editor {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 950 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  background: #000000 !important;
+}
+
+.monaco-workbench .chat-input-container textarea,
+.monaco-workbench .chat-input textarea {
+  font-size: 14px !important;
+  min-height: 48px !important;
+}
+
+.monaco-workbench .chat-viewpane,
+.monaco-workbench .chat-widget {
+  background: #0A0A0A !important;
+  border-color: #2A2A2A !important;
+}
+
+.monaco-workbench .chat-progress,
+.monaco-workbench .chat-tool-call,
+.monaco-workbench .chat-thinking {
+  border-color: #2A2A2A !important;
+  background: #141414 !important;
+}
 `,
     },
     {
@@ -322,23 +622,18 @@ html.cg-mode-terminal .xterm-viewport {
       name: 'build-apk.yml',
       language: 'yaml',
       category: 'ci',
-      summary: 'GitHub Actions CI workflow using Temurin JDK 17 to build Debug & Release APKs on push and attach APKs to GitHub Releases on tags.',
+      summary: 'GitHub Actions workflow building the debug APK on main pushes or manual dispatch and uploading the APK artifact.',
       content: `name: Build Android APK
 
 on:
   push:
-    branches: ["main"]
-    tags: ["v*"]
-  pull_request:
-    branches: ["main"]
+    branches:
+      - main
   workflow_dispatch:
-
-permissions:
-  contents: write
 
 jobs:
   build:
-    name: Assemble CodeGecko APK
+    name: Build CodeGecko debug APK
     runs-on: ubuntu-latest
 
     steps:
@@ -358,30 +653,16 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build Debug & Release APKs
-        run: ./gradlew assembleDebug assembleRelease --stacktrace
+      - name: Assemble debug APK
+        run: ./gradlew assembleDebug
 
-      - name: Rename Release APK with version tag
-        run: |
-          VERSION_NAME=\${GITHUB_REF_NAME:-main}
-          cp app/build/outputs/apk/release/app-release.apk "CodeGecko-\${VERSION_NAME}.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "CodeGecko-\${VERSION_NAME}-debug.apk"
-
-      - name: Upload Build Artifacts
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: codegecko-apks
-          path: |
-            CodeGecko-*.apk
+          name: codegecko-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
           retention-days: 30
-
-      - name: Publish GitHub Release on version tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          generate_release_notes: true
-          files: |
-            CodeGecko-*.apk
 `,
     },
   ];
