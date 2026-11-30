@@ -54,6 +54,26 @@
                 app:strokeColor="@color/hairline_border"
                 app:strokeWidth="1dp" />
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPickPhoneGmail"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="26dp"
+                android:layout_marginStart="6dp"
+                android:contentDescription="Pick a Google account from this phone"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="8dp"
+                android:text="Pick Gmail"
+                android:textColor="@color/accent_primary"
+                android:textSize="10sp"
+                android:visibility="gone"
+                app:backgroundTint="@color/vscode_surface"
+                app:cornerRadius="13dp"
+                app:strokeColor="@color/hairline_border"
+                app:strokeWidth="1dp" />
+
             <Space
                 android:layout_width="0dp"
                 android:layout_height="1dp"

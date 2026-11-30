@@ -129,7 +129,9 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         currentPageUrl = url
                         val linkedEmail = profileManager.state.value.activeProfile.linkedGoogleEmail
-                        if (isAuthenticationUrl(url)) {
+                        val isAuthPage = isAuthenticationUrl(url)
+                        binding.btnPickPhoneGmail.isVisible = isAuthPage
+                        if (isAuthPage) {
                             setKeyboardMode(useSystemKeyboard = true)
                             Handler(Looper.getMainLooper()).postDelayed({
                                 geckoManager.activeSession?.let { session ->
@@ -258,6 +260,9 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnDrawerMenu.setOnClickListener { openDrawer() }
         binding.btnProfileMenu.setOnClickListener { openDrawer() }
+        binding.btnPickPhoneGmail.setOnClickListener {
+            launchGoogleIdPicker()
+        }
 
         binding.btnViewMode.text = "${currentUiScalePercent}%"
         binding.btnViewMode.setOnClickListener {
@@ -430,9 +435,15 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    private fun isAuthenticationUrl(url: String): Boolean =
-        url.contains("accounts.google.com", ignoreCase = true) ||
-            url.contains("github.com/login", ignoreCase = true)
+    private fun isAuthenticationUrl(url: String): Boolean {
+        val uri = Uri.parse(url)
+        val host = uri.host.orEmpty().lowercase()
+        val path = uri.path.orEmpty().lowercase()
+        return host == "accounts.google.com" ||
+            (host == "google.com" && (path == "/accounts" || path.startsWith("/accounts/"))) ||
+            (host == "github.com" &&
+                listOf("/login", "/sessions", "/signup").any { path == it || path.startsWith("$it/") })
+    }
 
     private fun handleToolbarAction(action: String) {
         when (action) {
@@ -901,23 +912,14 @@ class MainActivity : AppCompatActivity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun onGoogleAccountPicked(email: String) {
-        val label = email.substringBefore("@").ifBlank { email }
-        val existing = profileManager.state.value.profiles.firstOrNull {
-            it.linkedGoogleEmail.equals(email, ignoreCase = true)
+        val activeProfile = profileManager.state.value.activeProfile
+        profileManager.linkGoogleEmail(activeProfile.id, email)
+        if (isAuthenticationUrl(currentPageUrl)) {
+            geckoManager.activeSession?.let { session ->
+                jsInjector.autofillLoginEmail(session, email)
+            }
         }
-        if (existing != null) {
-            profileManager.switchProfile(existing.id)
-        } else {
-            profileManager.addProfile(
-                name = label,
-                linkedGoogleEmail = email,
-                startUrl = "https://github.com/login"
-            )
-        }
-        Handler(Looper.getMainLooper()).postDelayed({
-            geckoManager.loadUrlInActiveSession("https://github.com/login")
-        }, 700)
-        Toast.makeText(this, "Google ID selected: $email", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Linked $email to ${activeProfile.name}", Toast.LENGTH_SHORT).show()
     }
 
     private fun showAddProfileDialog() {

@@ -368,17 +368,6 @@
         break;
       }
 
-      function focusLoginInput(attempt = 0) {
-        const target = document.querySelector(
-          "#login_field, #identifierId, input[name='login'], input[type='email'], input[autocomplete='username'], input[autocomplete='email']"
-        );
-        if (!target || target.offsetParent === null) {
-          if (attempt < 20) setTimeout(() => focusLoginInput(attempt + 1), 300);
-          return;
-        }
-        target.focus();
-        reportInputContext(target);
-      }
     }
     if (!target) {
       if (attempt < 20) setTimeout(() => autofillEmailInput(email, attempt + 1), 300);
@@ -396,6 +385,18 @@
     }
     target.dispatchEvent(new Event("input", { bubbles: true }));
     target.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function focusLoginInput(attempt = 0) {
+    const target = document.querySelector(
+      "#login_field, #identifierId, input[name='login'], input[type='email'], input[autocomplete='username'], input[autocomplete='email']"
+    );
+    if (!target || target.offsetParent === null) {
+      if (attempt < 20) setTimeout(() => focusLoginInput(attempt + 1), 300);
+      return;
+    }
+    target.focus();
+    reportInputContext(target);
   }
 
   function performCopilotReviewAction(action) {

@@ -50,10 +50,6 @@ class GeckoManager(
         private const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (X11; Linux x86_64; rv:136.0) Gecko/20100101 Firefox/136.0"
 
-        // Clean Desktop Chrome UA for accounts.google.com OAuth popups to avoid 403 disallowed_useragent
-        private const val GOOGLE_OAUTH_DESKTOP_UA =
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"
-
         @Volatile
         private var sharedRuntime: GeckoRuntime? = null
 
@@ -65,7 +61,7 @@ class GeckoManager(
                         .javaScriptEnabled(true)
                         .webFontsEnabled(true)
                         .loginAutofillEnabled(true)
-                        .consoleOutput(true)
+                        .consoleOutput(BuildConfig.DEBUG)
                         .remoteDebuggingEnabled(BuildConfig.DEBUG)
                         .automaticFontSizeAdjustment(false)
                         .build()
@@ -110,7 +106,7 @@ class GeckoManager(
         get() = popupStack.lastOrNull() ?: activeProfileId?.let { profileSessions[it] }
 
     fun activateProfile(profile: GitHubProfile) {
-        if (activeProfileId == profile.id && popupStack.isEmpty()) {
+        if (activeProfileId == profile.id) {
             return
         }
 
@@ -211,19 +207,25 @@ class GeckoManager(
 
     private fun createIsolatedSession(
         contextId: String,
-        useGoogleOAuthUa: Boolean = false
+        mobileAuthSession: Boolean = false
     ): GeckoSession {
-        // Explicitly enable Desktop User-Agent and Desktop Viewport so real desktop VS Code Web
-        // & GitHub Codespaces load Activity Bar, Folder Explorer, Split Editor panes, and Terminal.
-        val settings = GeckoSessionSettings.Builder()
+        val settingsBuilder = GeckoSessionSettings.Builder()
             .usePrivateMode(false)
             .contextId(contextId)
-            .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_DESKTOP)
-            .viewportMode(GeckoSessionSettings.VIEWPORT_MODE_DESKTOP)
-            .userAgentOverride(if (useGoogleOAuthUa) GOOGLE_OAUTH_DESKTOP_UA else DESKTOP_USER_AGENT)
+            .userAgentMode(
+                if (mobileAuthSession) GeckoSessionSettings.USER_AGENT_MODE_MOBILE
+                else GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
+            )
+            .viewportMode(
+                if (mobileAuthSession) GeckoSessionSettings.VIEWPORT_MODE_MOBILE
+                else GeckoSessionSettings.VIEWPORT_MODE_DESKTOP
+            )
             .suspendMediaWhenInactive(false)
             .allowJavascript(true)
-            .build()
+        if (!mobileAuthSession) {
+            settingsBuilder.userAgentOverride(DESKTOP_USER_AGENT)
+        }
+        val settings = settingsBuilder.build()
 
         return GeckoSession(settings).apply {
             navigationDelegate = createNavigationDelegate(contextId)
@@ -284,9 +286,11 @@ class GeckoManager(
     }
 
     private fun isGoogleOAuthUri(uri: String): Boolean {
-        return uri.startsWith("https://accounts.google.com", ignoreCase = true) ||
-            uri.contains("accounts.google.com/o/oauth2", ignoreCase = true) ||
-            uri.contains("accounts.google.com/v3/signin", ignoreCase = true)
+        val parsedUri = Uri.parse(uri)
+        val host = parsedUri.host.orEmpty().lowercase()
+        val path = parsedUri.path.orEmpty().lowercase()
+        return host == "accounts.google.com" ||
+            (host == "google.com" && (path == "/accounts" || path.startsWith("/accounts/")))
     }
 
     private fun createNavigationDelegate(contextId: String): GeckoSession.NavigationDelegate {
@@ -314,15 +318,15 @@ class GeckoManager(
                 request: GeckoSession.NavigationDelegate.LoadRequest
             ): GeckoResult<AllowOrDeny> {
                 session.settings.viewportMode = viewportModeForUrl(request.uri)
-                // Dynamically ensure Google OAuth endpoints receive a clean standard Desktop UA
-                // so accounts.google.com never returns 403 disallowed_useragent.
-                val targetUa = if (isGoogleOAuthUri(request.uri)) {
-                    GOOGLE_OAUTH_DESKTOP_UA
+                val isMobileAuth = isGoogleOAuthUri(request.uri)
+                session.settings.userAgentMode = if (isMobileAuth) {
+                    GeckoSessionSettings.USER_AGENT_MODE_MOBILE
                 } else {
-                    DESKTOP_USER_AGENT
+                    GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
                 }
-                if (session.settings.userAgentOverride != targetUa) {
-                    session.settings.userAgentOverride = targetUa
+                val targetUaOverride = if (isMobileAuth) null else DESKTOP_USER_AGENT
+                if (session.settings.userAgentOverride != targetUaOverride) {
+                    session.settings.userAgentOverride = targetUaOverride
                 }
                 return GeckoResult.fromValue(AllowOrDeny.ALLOW)
             }
@@ -334,7 +338,7 @@ class GeckoManager(
                 // Keep accounts.google.com OAuth, 2FA, Passkey, and VS Code popups inside the exact same contextId
                 val popupSession = createIsolatedSession(
                     contextId = contextId,
-                    useGoogleOAuthUa = isGoogleOAuthUri(uri)
+                    mobileAuthSession = isGoogleOAuthUri(uri)
                 )
                 activity.runOnUiThread {
                     popupStack.addLast(popupSession)

@@ -97,6 +97,17 @@ class ProfileManager(context: Context) {
         }
     }
 
+    fun linkGoogleEmail(profileId: String, email: String) {
+        val cleanEmail = email.trim()
+        if (cleanEmail.isEmpty()) return
+        val current = _state.value
+        if (current.profiles.none { it.id == profileId }) return
+        val updatedProfiles = current.profiles.map { profile ->
+            if (profile.id == profileId) profile.copy(linkedGoogleEmail = cleanEmail) else profile
+        }
+        updateAndPersist(current.copy(profiles = updatedProfiles))
+    }
+
     fun renameProfile(profileId: String, newName: String) {
         val trimmed = newName.trim()
         if (trimmed.isEmpty()) return
