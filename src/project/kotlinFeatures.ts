@@ -112,12 +112,13 @@ class CredentialAuthManager(context: Context) {
       name: 'CodingToolbarView.kt',
       language: 'kotlin',
       category: 'kotlin',
-      summary: 'Native coding bar pinned above Android soft keyboard with sticky/locked Ctrl & Alt, arrows, coding symbols, and one-tap Command Palette, Terminal, and Copilot actions.',
+      summary: 'VS Code dark native coding bar pinned above Android IME with direct Explorer (Ctrl+Shift+E), Split Pane (Ctrl+\\), Sidebar (Ctrl+B), Terminal (Ctrl+`), Command Palette (Ctrl+Shift+P), Copilot, sticky modifiers, arrows, and symbols.',
       content: `package ${config.packageName}
 
 import android.content.Context
 import android.graphics.Typeface
 import android.util.AttributeSet
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.widget.FrameLayout
@@ -136,7 +137,7 @@ class CodingToolbarView @JvmOverloads constructor(
         fun onKeyDispatched(payload: JsInjector.KeyPayload)
         fun onClipboardPaste()
         fun onClipboardCopy()
-        fun onCycleViewMode()
+        fun onToggleTopChrome()
     }
 
     private enum class ModifierState { OFF, ARMED, LOCKED }
@@ -162,11 +163,26 @@ class CodingToolbarView @JvmOverloads constructor(
         val row = binding.rowShortcuts
         row.removeAllViews()
 
-        addKeyCap(row, label = "Cmd Palette", accentText = true) {
-            emitShortcut(key = "P", code = "KeyP", keyCode = 80, ctrl = true, shift = true)
+        // Direct Desktop VS Code Layout Triggers
+        addKeyCap(row, label = "Explorer") {
+            // VS Code Folder / File Explorer: Ctrl+Shift+E
+            emitShortcut(key = "E", code = "KeyE", keyCode = 69, ctrl = true, shift = true)
         }
-        addKeyCap(row, label = "Terminal", accentText = false) {
+        addKeyCap(row, label = "Split") {
+            // VS Code Split Editor / Multi-Partition: Ctrl+\\
+            emitShortcut(key = "\\\\", code = "Backslash", keyCode = 220, ctrl = true)
+        }
+        addKeyCap(row, label = "Sidebar") {
+            // VS Code Toggle Primary Sidebar: Ctrl+B
+            emitShortcut(key = "b", code = "KeyB", keyCode = 66, ctrl = true)
+        }
+        addKeyCap(row, label = "Terminal") {
+            // VS Code Toggle Integrated Terminal: Ctrl+\`
             emitShortcut(key = "\`", code = "Backquote", keyCode = 192, ctrl = true)
+        }
+        addKeyCap(row, label = "Palette", accentText = true) {
+            // VS Code Command Palette: Ctrl+Shift+P
+            emitShortcut(key = "P", code = "KeyP", keyCode = 80, ctrl = true, shift = true)
         }
         addKeyCap(
             row,
@@ -186,8 +202,8 @@ class CodingToolbarView @JvmOverloads constructor(
         addKeyCap(row, label = "Copy") {
             listener?.onClipboardCopy()
         }
-        addKeyCap(row, label = "View") {
-            listener?.onCycleViewMode()
+        addKeyCap(row, label = "Bar") {
+            listener?.onToggleTopChrome()
         }
     }
 
@@ -243,7 +259,8 @@ class CodingToolbarView @JvmOverloads constructor(
             Triple("(", "Digit9", 57),
             Triple(")", "Digit0", 48),
             Triple(";", "Semicolon", 186),
-            Triple("/", "Slash", 191)
+            Triple("/", "Slash", 191),
+            Triple("\\\\", "Backslash", 220)
         )
         symbols.forEach { (sym, code, keyCode) ->
             addKeyCap(row, sym) {
@@ -324,7 +341,7 @@ class CodingToolbarView @JvmOverloads constructor(
         val dp = resources.displayMetrics.density
         val tv = TextView(context).apply {
             text = label
-            textSize = 12f
+            textSize = 11.5f
             typeface = Typeface.MONOSPACE
             setTextColor(
                 ContextCompat.getColor(
@@ -333,10 +350,10 @@ class CodingToolbarView @JvmOverloads constructor(
                 )
             )
             setBackgroundResource(R.drawable.bg_key_cap)
-            minWidth = (40 * dp).toInt()
-            minHeight = (36 * dp).toInt()
-            gravity = android.view.Gravity.CENTER
-            setPadding((10 * dp).toInt(), (6 * dp).toInt(), (10 * dp).toInt(), (6 * dp).toInt())
+            minWidth = (36 * dp).toInt()
+            minHeight = (32 * dp).toInt()
+            gravity = Gravity.CENTER
+            setPadding((9 * dp).toInt(), (4 * dp).toInt(), (9 * dp).toInt(), (4 * dp).toInt())
             isClickable = true
             isFocusable = false
             setOnClickListener {
@@ -356,7 +373,7 @@ class CodingToolbarView @JvmOverloads constructor(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply {
-            marginEnd = (6 * dp).toInt()
+            marginEnd = (4 * dp).toInt()
         }
         parent.addView(tv, lp)
         return tv
@@ -369,7 +386,7 @@ class CodingToolbarView @JvmOverloads constructor(
       name: 'JsInjector.kt',
       language: 'kotlin',
       category: 'kotlin',
-      summary: 'Installs built-in GeckoView WebExtension, bridges native KeyboardEvents and view modes over persistent Port messaging, and syncs Android ClipboardManager.',
+      summary: 'Installs built-in GeckoView WebExtension, bridges native KeyboardEvents, persistent UI Scale (65%-100%), login email autofill, and Android ClipboardManager sync.',
       content: `package ${config.packageName}
 
 import android.content.ClipData
@@ -409,6 +426,7 @@ class JsInjector(private val context: Context) {
     }
 
     private var installedExtension: WebExtension? = null
+    private var currentUiScalePercent: Int = 80
     private val boundSessions = WeakHashMap<GeckoSession, Boolean>()
     private val activePorts = WeakHashMap<GeckoSession, WebExtension.Port>()
     private val pendingMessages = WeakHashMap<GeckoSession, MutableList<JSONObject>>()
@@ -460,6 +478,14 @@ class JsInjector(private val context: Context) {
                         }
                     })
 
+                    // Always sync active desktop UI scale on port connect
+                    port.postMessage(
+                        JSONObject().apply {
+                            put("type", "SET_UI_SCALE")
+                            put("scalePercent", currentUiScalePercent)
+                        }
+                    )
+
                     // Flush queued commands dispatched before port handshake completed
                     pendingMessages.remove(session)?.forEach { queued ->
                         port.postMessage(queued)
@@ -480,6 +506,16 @@ class JsInjector(private val context: Context) {
             put("altKey", payload.altKey)
             put("shiftKey", payload.shiftKey)
             put("metaKey", payload.metaKey)
+        }
+        postToSession(session, message)
+    }
+
+    fun setUiScale(session: GeckoSession, scalePercent: Int) {
+        val clamped = scalePercent.coerceIn(65, 100)
+        currentUiScalePercent = clamped
+        val message = JSONObject().apply {
+            put("type", "SET_UI_SCALE")
+            put("scalePercent", clamped)
         }
         postToSession(session, message)
     }

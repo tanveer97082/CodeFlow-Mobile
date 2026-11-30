@@ -68,6 +68,16 @@ const ARCHITECTURE_PILLARS = [
     outcome:
       'One-tap Google ID account container creation, native Google Password Manager autofill for passwords and 2FA codes, working GitHub Passkeys, and zero 403 disallowed_useragent errors on Continue with Google.',
   },
+  {
+    index: '07',
+    title: 'Immersive Sticky Fullscreen, Desktop VS Code Scale & Repo Picker',
+    fileSuffix: 'themes.xml',
+    secondarySuffix: 'drawer_profiles.xml',
+    mechanism:
+      'MainActivity enforces WindowCompat.setDecorFitsSystemWindows(false), LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES, and BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE across onCreate and onWindowFocusChanged. GeckoSessionSettings pairs USER_AGENT_MODE_DESKTOP with VIEWPORT_MODE_DESKTOP, backed by a 65%–100% pinch-free UI scale slider, direct VS Code layout keys (Ctrl+Shift+E, Ctrl+\\, Ctrl+B, Ctrl+`, Ctrl+Shift+P), and a Repo & Codespace Picker inside the drawer.',
+    outcome:
+      'Zero time/battery/notch clutter on pure #000000/#1E1E1E VS Code chrome, authentic desktop Activity Bar, Folder Explorer, and Multi-Partition Split Panes on mobile, and instant repo launching in github.dev or Codespaces without losing the active contextId session.',
+  },
 ];
 
 export function ArchitectureView({

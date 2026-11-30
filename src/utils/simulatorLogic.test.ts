@@ -9,10 +9,14 @@ import {
   dispatchToolbarKey,
   getActiveProfile,
   isNewerSemVer,
+  normalizeRepoSlug,
+  openQuickRepo,
+  openWorkspaceTab,
   pasteClipboardIntoActive,
   PHONE_GOOGLE_ACCOUNTS,
   renameSimulatedProfile,
   selectPhoneGoogleAccount,
+  setUiScale,
 } from './simulatorLogic';
 
 test('Multi-ID container isolation keeps profiles independent on add, switch, rename, and delete', () => {
@@ -50,11 +54,67 @@ test('Phone Google ID Picker creates isolated container and autofills GitHub log
   assert.equal(getActiveProfile(reused).id, active.id);
 });
 
-test('Native Coding Toolbar sticky modifiers and VS Code shortcuts dispatch accurately', () => {
+test('Repo & Codespace Picker normalizes slugs, preserves contextId, and clamps UI scale', () => {
+  assert.equal(normalizeRepoSlug('https://github.com/facebook/react.git'), 'facebook/react');
+  assert.equal(normalizeRepoSlug('vercel/next.js'), 'vercel/next.js');
+  assert.equal(normalizeRepoSlug('invalid-slug'), null);
+
+  let state = createInitialSimulatorState();
+  const originalContext = getActiveProfile(state).contextId;
+
+  state = openWorkspaceTab(state, 'repositories');
+  assert.equal(state.activeWorkspacePage, 'repositories');
+  assert.equal(getActiveProfile(state).codespaceUrl, 'github.com/?tab=repositories');
+  assert.equal(getActiveProfile(state).contextId, originalContext);
+
+  state = openQuickRepo(state, 'vercel/next.js', 'github-dev');
+  assert.equal(state.activeWorkspacePage, 'vscode');
+  assert.equal(getActiveProfile(state).codespaceUrl, 'github.dev/vercel/next.js');
+  assert.equal(state.recentRepos[0], 'vercel/next.js');
+  assert.equal(getActiveProfile(state).contextId, originalContext);
+
+  state = setUiScale(state, 50);
+  assert.equal(state.uiScalePercent, 65);
+  state = setUiScale(state, 140);
+  assert.equal(state.uiScalePercent, 100);
+});
+
+test('Native Coding Toolbar sticky modifiers and VS Code layout shortcuts dispatch accurately', () => {
   let state = createInitialSimulatorState();
   assert.equal(cycleModifier('off'), 'armed');
   assert.equal(cycleModifier('armed'), 'locked');
   assert.equal(cycleModifier('locked'), 'off');
+
+  // Explorer shortcut (Ctrl+Shift+E)
+  const initialExplorer = state.explorerOpen;
+  state = dispatchToolbarKey(state, {
+    key: 'E',
+    code: 'KeyE',
+    keyCode: 69,
+    ctrlKey: true,
+    shiftKey: true,
+  });
+  assert.equal(state.explorerOpen, !initialExplorer);
+
+  // Split Editor shortcut (Ctrl+\)
+  const initialSplit = state.splitPaneOpen;
+  state = dispatchToolbarKey(state, {
+    key: '\\',
+    code: 'Backslash',
+    keyCode: 220,
+    ctrlKey: true,
+  });
+  assert.equal(state.splitPaneOpen, !initialSplit);
+
+  // Toggle Sidebar shortcut (Ctrl+B)
+  const beforeSidebar = state.explorerOpen;
+  state = dispatchToolbarKey(state, {
+    key: 'b',
+    code: 'KeyB',
+    keyCode: 66,
+    ctrlKey: true,
+  });
+  assert.equal(state.explorerOpen, !beforeSidebar);
 
   // Command Palette shortcut (Ctrl+Shift+P)
   state = dispatchToolbarKey(state, {
