@@ -182,6 +182,16 @@ export function buildExtensionAndCiFiles(_config: ProjectConfig): ProjectFile[] 
     } else if (mode === "fullscreen") {
       root.classList.add("cg-mode-fullscreen");
     }
+    window.dispatchEvent(new Event("resize"));
+  }
+
+  function applyUiScale(scalePercent) {
+    const clamped = Math.max(65, Math.min(100, Number(scalePercent) || 80));
+    const factor = (clamped / 100).toFixed(2);
+    document.documentElement.style.setProperty("--cg-ui-scale", factor);
+    document.documentElement.style.zoom = factor;
+    // Trigger VS Code workbench re-layout so Activity Bar, Explorer & Split Panes fit accurately
+    window.dispatchEvent(new Event("resize"));
   }
 
   function autofillEmailInput(email) {
@@ -236,6 +246,9 @@ export function buildExtensionAndCiFiles(_config: ProjectConfig): ProjectFile[] 
       case "AUTOFILL_EMAIL":
         autofillEmailInput(msg.email || "");
         break;
+      case "SET_UI_SCALE":
+        applyUiScale(msg.scalePercent || 80);
+        break;
       case "SET_VIEW_MODE":
         applyViewMode(msg.mode || "code");
         break;
@@ -264,15 +277,15 @@ export function buildExtensionAndCiFiles(_config: ProjectConfig): ProjectFile[] 
       name: 'styles.css',
       language: 'css',
       category: 'extension',
-      summary: 'Injected CSS removing wasted VS Code padding on mobile viewports and powering Code, Terminal, and Full Screen view modes.',
-      content: `/* CodeGecko Mobile Workbench Optimization Layer */
-html.cg-mode-code .monaco-workbench .part.titlebar,
-html.cg-mode-fullscreen .monaco-workbench .part.titlebar {
+      summary: 'Injected CSS preserving full desktop VS Code Activity Bar, Folder Explorer, and Split Editor partitions while trimming wasted padding.',
+      content: `/* CodeGecko Desktop VS Code Mobile Optimization Layer
+ * Preserves authentic desktop Activity Bar, Folder Explorer, Split Editor panes, and Terminal.
+ */
+.monaco-workbench .part.titlebar {
   height: 26px !important;
   min-height: 26px !important;
 }
 
-/* Strip wasted gutter and tab padding on compact screens */
 .monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab {
   padding-left: 8px !important;
   padding-right: 6px !important;
@@ -284,20 +297,12 @@ html.cg-mode-fullscreen .monaco-workbench .part.titlebar {
   font-size: 11px !important;
 }
 
+/* Keep Split Editor partitions clean on compact screens by trimming only the redundant minimap */
 .monaco-editor .minimap {
   display: none !important;
 }
 
-/* Code Mode: prioritize active Monaco editor surface */
-html.cg-mode-code .monaco-workbench .part.activitybar {
-  width: 38px !important;
-}
-
-html.cg-mode-code .monaco-workbench .part.panel {
-  max-height: 32vh !important;
-}
-
-/* Terminal Mode: maximize integrated terminal panel */
+/* Terminal Mode: temporarily expand integrated terminal cleanly */
 html.cg-mode-terminal .monaco-workbench .part.panel {
   position: fixed !important;
   inset: 0 !important;
@@ -309,13 +314,6 @@ html.cg-mode-terminal .monaco-workbench .part.panel {
 
 html.cg-mode-terminal .xterm-viewport {
   background-color: #000000 !important;
-}
-
-/* Full Screen Mode: strip chrome and maximize pure code canvas */
-html.cg-mode-fullscreen .monaco-workbench .part.activitybar,
-html.cg-mode-fullscreen .monaco-workbench .part.statusbar,
-html.cg-mode-fullscreen .monaco-workbench .breadcrumbs-control {
-  display: none !important;
 }
 `,
     },
