@@ -14,7 +14,7 @@ val googleWebClientId = providers.gradleProperty("googleWebClientId")
 
 android {
     namespace = "com.codegecko.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.codegecko.app"
