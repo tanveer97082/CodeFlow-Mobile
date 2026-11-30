@@ -1,0 +1,6 @@
+{
+  "name": "CodeGecko — Android GeckoView Codespaces Architecture",
+  "description": "Complete production-ready Kotlin Android application using Mozilla GeckoView for GitHub Codespaces, VS Code, Copilot, Multi-ID isolated containers, native coding toolbar, and GitHub Releases auto-update.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

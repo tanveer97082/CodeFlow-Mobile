@@ -1,0 +1,107 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  addSimulatedProfile,
+  createInitialSimulatorState,
+  cycleModifier,
+  cycleViewMode,
+  deleteSimulatedProfile,
+  dispatchToolbarKey,
+  getActiveProfile,
+  isNewerSemVer,
+  pasteClipboardIntoActive,
+  PHONE_GOOGLE_ACCOUNTS,
+  renameSimulatedProfile,
+  selectPhoneGoogleAccount,
+} from './simulatorLogic';
+
+test('Multi-ID container isolation keeps profiles independent on add, switch, rename, and delete', () => {
+  let state = createInitialSimulatorState();
+  assert.equal(state.profiles.length, 3);
+
+  state = addSimulatedProfile(state, 'ID 4 · Staging');
+  assert.equal(state.profiles.length, 4);
+  assert.equal(getActiveProfile(state).name, 'ID 4 · Staging');
+
+  const addedId = state.activeProfileId;
+  state = renameSimulatedProfile(state, addedId, 'ID 4 · Prod');
+  assert.equal(getActiveProfile(state).name, 'ID 4 · Prod');
+
+  state = deleteSimulatedProfile(state, addedId);
+  assert.equal(state.profiles.length, 3);
+  assert.equal(state.activeProfileId, 'profile_1');
+});
+
+test('Phone Google ID Picker creates isolated container and autofills GitHub login email', () => {
+  let state = createInitialSimulatorState();
+  const chosen = PHONE_GOOGLE_ACCOUNTS[0];
+
+  state = selectPhoneGoogleAccount(state, chosen);
+  assert.equal(state.profiles.length, 4);
+  const active = getActiveProfile(state);
+  assert.equal(active.linkedGoogleEmail, chosen.email);
+  assert.equal(state.authOverlay, 'github-login');
+  assert.equal(state.loginEmailInput, chosen.email);
+  assert.equal(state.autofillBannerVisible, true);
+
+  // Selecting the same Google ID again reuses its existing isolated container
+  const reused = selectPhoneGoogleAccount(state, chosen);
+  assert.equal(reused.profiles.length, 4);
+  assert.equal(getActiveProfile(reused).id, active.id);
+});
+
+test('Native Coding Toolbar sticky modifiers and VS Code shortcuts dispatch accurately', () => {
+  let state = createInitialSimulatorState();
+  assert.equal(cycleModifier('off'), 'armed');
+  assert.equal(cycleModifier('armed'), 'locked');
+  assert.equal(cycleModifier('locked'), 'off');
+
+  // Command Palette shortcut (Ctrl+Shift+P)
+  state = dispatchToolbarKey(state, {
+    key: 'P',
+    code: 'KeyP',
+    keyCode: 80,
+    ctrlKey: true,
+    shiftKey: true,
+  });
+  assert.equal(state.commandPaletteOpen, true);
+  assert.equal(state.eventLog[0].ctrlKey, true);
+  assert.equal(state.eventLog[0].shiftKey, true);
+
+  // Copilot Inline shortcut (Ctrl+I)
+  state = dispatchToolbarKey(state, {
+    key: 'i',
+    code: 'KeyI',
+    keyCode: 73,
+    ctrlKey: true,
+  });
+  assert.equal(state.copilotInlineOpen, true);
+  assert.equal(state.commandPaletteOpen, false);
+
+  // Symbol insertion into active editor
+  const beforeLen = getActiveProfile(state).editorContent.length;
+  state = dispatchToolbarKey(state, {
+    key: '{',
+    code: 'BracketLeft',
+    keyCode: 219,
+  });
+  assert.equal(getActiveProfile(state).editorContent.length, beforeLen + 1);
+  assert.ok(getActiveProfile(state).editorContent.endsWith('{'));
+});
+
+test('Clipboard Bridge pastes Android clipboard into active buffer and View Modes cycle cleanly', () => {
+  let state = createInitialSimulatorState();
+  state = pasteClipboardIntoActive(state);
+  assert.ok(getActiveProfile(state).editorContent.includes(state.androidClipboard));
+
+  assert.equal(cycleViewMode('code'), 'terminal');
+  assert.equal(cycleViewMode('terminal'), 'fullscreen');
+  assert.equal(cycleViewMode('fullscreen'), 'code');
+});
+
+test('SemVer comparison matches Kotlin UpdateManager behavior', () => {
+  assert.equal(isNewerSemVer('v1.2.0', '1.0.0'), true);
+  assert.equal(isNewerSemVer('v1.0.1', '1.0.0-debug'), true);
+  assert.equal(isNewerSemVer('v1.0.0', '1.0.0'), false);
+  assert.equal(isNewerSemVer('v0.9.9', '1.0.0'), false);
+});
