@@ -16,6 +16,7 @@ import {
   PHONE_GOOGLE_ACCOUNTS,
   renameSimulatedProfile,
   selectPhoneGoogleAccount,
+  setUiScale,
   SimulatorState,
 } from './simulatorLogic';
 

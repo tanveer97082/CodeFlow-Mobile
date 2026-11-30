@@ -41,7 +41,7 @@ import {
   PhoneGoogleAccount,
   renameSimulatedProfile,
   selectPhoneGoogleAccount,
-  setUiScale,
+  setUiScale as setSimulatorUiScale,
   SimulatorState,
 } from '../utils/simulatorLogic';
 import { ProjectConfig } from '../project/types';
@@ -135,7 +135,6 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
   const [symbolLayer, setSymbolLayer] = useState(0);
   const [workspaceLayouts, setWorkspaceLayouts] = useState<Record<string, WorkspaceLayout>>(loadWorkspaceLayouts);
   const [drawerSections, setDrawerSections] = useState({ repos: false, scale: false, containers: true });
-  const [uiScale, setUiScale] = useState(80);
   const [repoInput, setRepoInput] = useState('');
   const modifierTapTimes = useRef<Record<string, number>>({});
 
@@ -533,7 +532,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                   onClick={() => {
                     const presets = [65, 75, 80, 90, 100];
                     const next = presets.find((p) => p > sim.uiScalePercent) ?? presets[0];
-                    setSim((prev) => setUiScale(prev, next));
+                    setSim((prev) => setSimulatorUiScale(prev, next));
                   }}
                   className="h-7 rounded px-1.5 font-mono text-[11px] font-semibold text-[#FF4D00] whitespace-nowrap shrink-0 hover:bg-[#1E1E1E] cursor-pointer tabular-nums"
                 >
@@ -556,7 +555,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
             )}
 
             {/* GeckoView Codespaces Viewport */}
-            <div className="relative flex h-[390px] flex-col bg-[#050505]" style={{ zoom: `${uiScale}%` }}>
+            <div className="relative flex h-[390px] flex-col bg-[#050505]" style={{ zoom: `${sim.uiScalePercent}%` }}>
               {sim.viewMode === 'fullscreen' && (
                 <button
                   type="button"
@@ -1478,7 +1477,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                         onClick={() => setDrawerSections((current) => ({ ...current, scale: !current.scale }))}
                         className="flex h-7 w-full items-center justify-between px-1 text-left font-mono text-[10px] font-semibold text-[#D4D4D4]"
                       >
-                        <span>Desktop Scale · {uiScale}%</span>
+                        <span>Desktop Scale · {sim.uiScalePercent}%</span>
                         <span>{drawerSections.scale ? '⌄' : '›'}</span>
                       </button>
                       {drawerSections.scale && (
@@ -1487,10 +1486,10 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                             <button
                               key={scale}
                               type="button"
-                              aria-pressed={uiScale === scale}
-                              onClick={() => setUiScale(scale)}
+                              aria-pressed={sim.uiScalePercent === scale}
+                              onClick={() => setSim((prev) => setSimulatorUiScale(prev, scale))}
                               className={`h-6 flex-1 rounded border text-[9px] ${
-                                uiScale === scale ? 'border-[#007ACC] text-[#007ACC]' : 'border-[#2A2A2A] text-[#A3A3A3]'
+                                sim.uiScalePercent === scale ? 'border-[#007ACC] text-[#007ACC]' : 'border-[#2A2A2A] text-[#A3A3A3]'
                               }`}
                             >
                               {scale}%
@@ -1544,7 +1543,12 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setSim((prev) => openQuickRepo(prev, slug, 'github-dev'));
+                                  setSim((prev) => ({
+                                    ...prev,
+                                    activeProfileId: profile.id,
+                                    commandPaletteOpen: false,
+                                    copilotInlineOpen: false,
+                                  }));
                                   setDrawerOpen(false);
                                 }}
                                 className="truncate text-left text-white hover:text-[#FF4D00] cursor-pointer"
@@ -1581,7 +1585,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                                 </button>
                               </div>
                             </div>
-                          ))}
+                          )}
                         </div>
                       );
                     })}
@@ -1605,7 +1609,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                       max={100}
                       step={5}
                       value={sim.uiScalePercent}
-                      onChange={(e) => setSim((prev) => setUiScale(prev, Number(e.target.value)))}
+                      onChange={(e) => setSim((prev) => setSimulatorUiScale(prev, Number(e.target.value)))}
                       className="mt-1.5 w-full accent-[#FF4D00] cursor-pointer"
                     />
                     <div className="mt-1 grid grid-cols-4 gap-1">
@@ -1613,7 +1617,7 @@ export function MobileSimulator({ config }: MobileSimulatorProps) {
                         <button
                           key={preset}
                           type="button"
-                          onClick={() => setSim((prev) => setUiScale(prev, preset))}
+                          onClick={() => setSim((prev) => setSimulatorUiScale(prev, preset))}
                           className={`h-6 rounded border font-mono text-[10px] cursor-pointer tabular-nums ${
                             sim.uiScalePercent === preset
                               ? 'border-[#FF4D00] bg-[#1E1E1E] text-[#FF4D00]'

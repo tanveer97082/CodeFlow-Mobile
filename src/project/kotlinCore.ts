@@ -23,6 +23,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.LayoutInflater
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -392,6 +393,28 @@ class MainActivity : AppCompatActivity() {
                 !binding.drawerProfiles.containerProfilesSection.isVisible
         }
 
+        drawer.btnMyRepositories.setOnClickListener {
+            openUrlInActiveContainer("https://github.com/?tab=repositories")
+        }
+        drawer.btnMyCodespaces.setOnClickListener {
+            openUrlInActiveContainer("https://github.com/codespaces")
+        }
+        drawer.btnOpenGithubDev.setOnClickListener {
+            launchQuickOpenRepo(asCodespace = false)
+        }
+        drawer.btnOpenCodespace.setOnClickListener {
+            launchQuickOpenRepo(asCodespace = true)
+        }
+        drawer.etQuickRepo.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
+                launchQuickOpenRepo(asCodespace = false)
+                true
+            } else {
+                false
+            }
+        }
+        renderRecentRepos()
+
         fun applyScale(scale: Int) {
             binding.drawerProfiles.tvUiScaleValue.text = "\${scale}%"
             binding.drawerProfiles.sliderUiScale.value = scale.toFloat()
@@ -522,7 +545,7 @@ class MainActivity : AppCompatActivity() {
             val btnCs = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
                 text = "CS"
                 textSize = 10f
-                setTextColor(ContextCompat.getColor(context, R.color.accent_alert))
+                setTextColor(ContextCompat.getColor(context, R.color.accent_danger))
                 minWidth = 0
                 minimumWidth = 0
                 setPadding(10, 0, 10, 0)

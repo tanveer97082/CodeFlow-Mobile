@@ -67,12 +67,13 @@ test('assembled Android project contains all required deliverables with zero pla
 
   const toolbar = files.find((f) => f.path.endsWith('CodingToolbarView.kt'));
   assert.ok(toolbar);
-  assert.match(toolbar.content, /"Explorer"/);
-  assert.match(toolbar.content, /"Split"/);
-  assert.match(toolbar.content, /"Sidebar"/);
-  assert.match(toolbar.content, /code = "Backslash"/);
-  assert.match(toolbar.content, /code = "KeyE"/);
-  assert.match(toolbar.content, /code = "KeyB"/);
+  assert.match(toolbar.content, /"Layouts ▾"/);
+  assert.match(toolbar.content, /"Terminal ▾"/);
+  assert.match(toolbar.content, /"Split Editor Right/);
+  assert.match(mainActivity.content, /"layout-split-right" -> dispatchShortcut/);
+  assert.match(mainActivity.content, /"Backslash", 220, ctrl = true/);
+  assert.match(mainActivity.content, /"layout-sidebar" -> dispatchShortcut/);
+  assert.match(mainActivity.content, /"KeyB", 66, ctrl = true/);
 
   const drawerXml = files.find((f) => f.path.endsWith('drawer_profiles.xml'));
   assert.ok(drawerXml);
