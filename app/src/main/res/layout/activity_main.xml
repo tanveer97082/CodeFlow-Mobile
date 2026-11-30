@@ -165,6 +165,27 @@
                 app:cornerRadius="15dp"
                 app:strokeColor="@color/hairline_border" />
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnHideActiveKeyboard"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="40dp"
+                android:layout_height="30dp"
+                android:layout_gravity="bottom|end"
+                android:layout_marginEnd="54dp"
+                android:layout_marginBottom="8dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="4dp"
+                android:contentDescription="Hide active keyboard"
+                android:text="⌄"
+                android:textColor="@color/text_primary"
+                android:textSize="16sp"
+                android:visibility="gone"
+                app:backgroundTint="@color/vscode_surface"
+                app:cornerRadius="15dp"
+                app:strokeColor="@color/hairline_border" />
+
             <com.codegecko.app.ui.CopilotPanelView
                 android:id="@+id/copilotPanel"
                 android:layout_width="320dp"

@@ -217,6 +217,10 @@ class JsInjector(private val context: Context) {
         postToSession(session, message)
     }
 
+    fun focusLoginInput(session: GeckoSession) {
+        postToSession(session, JSONObject().apply { put("type", "FOCUS_LOGIN_INPUT") })
+    }
+
     private fun postToSession(session: GeckoSession, message: JSONObject) {
         val port = activePorts[session]
         if (port != null) {

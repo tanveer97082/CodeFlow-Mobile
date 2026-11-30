@@ -6,6 +6,7 @@ import com.codegecko.app.databinding.DrawerProfilesBinding
 class WorkspaceDrawerView(private val binding: DrawerProfilesBinding) {
 
     fun bindSections(onGuestMode: () -> Unit) {
+        binding.scaleControlContent.isVisible = true
         binding.headerRepoPicker.setOnClickListener {
             binding.repoPickerContent.isVisible = !binding.repoPickerContent.isVisible
         }

@@ -2,7 +2,9 @@ package com.codegecko.app.ui
 
 import android.content.Context
 import android.app.AlertDialog
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -15,7 +17,6 @@ import android.widget.TextView
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import androidx.core.content.ContextCompat
 import com.codegecko.app.R
 import com.codegecko.app.databinding.ViewCodingToolbarBinding
 import com.codegecko.app.gecko.JsInjector
@@ -71,9 +72,10 @@ open class CodingKeyboardView @JvmOverloads constructor(
         val row = binding.rowControls
         row.removeAllViews()
 
-        addControl(row, "Layouts ▾", true) { showActionMenu("Layouts", layoutActions) }
+        addControl(row, "Layouts ▾") { showActionMenu("Layouts", layoutActions) }
         addControl(row, "Terminal ▾") { showActionMenu("Terminal", terminalActions) }
         addControl(row, "Copilot") { listener?.onToolbarAction("copilot-toggle") }
+        addDivider(row)
         addControl(row, "Cut") { emitShortcut("x", "KeyX", 88, ctrl = true) }
         addControl(row, "Copy") { emitShortcut("c", "KeyC", 67, ctrl = true) }
         addControl(row, "Paste") { pasteFromClipboard() }
@@ -82,9 +84,7 @@ open class CodingKeyboardView @JvmOverloads constructor(
         addControl(row, "Palette") {
             emitShortcut("P", "KeyP", 80, ctrl = true, shift = true)
         }
-        addControl(row, "Chat") {
-            emitShortcut("i", "KeyI", 73, ctrl = true, alt = true)
-        }
+        addDivider(row)
         ctrlButton = addModifierKey(row, "Ctrl") {
             ctrlState = toggleModifier("ctrl", ctrlState)
             refreshModifierVisuals()
@@ -197,9 +197,69 @@ open class CodingKeyboardView @JvmOverloads constructor(
             .show()
     }
 
-    private fun addControl(parent: LinearLayout, label: String, accent: Boolean = false, onClick: () -> Unit) {
-        val view = addKeyCap(parent, label, accentText = accent, compact = true, onClick = onClick)
-        view.textSize = 10f
+    private fun addControl(parent: LinearLayout, label: String, onClick: () -> Unit) {
+        val view = addKeyCap(parent, label, compact = true, onClick = onClick)
+        view.textSize = 11f
+        view.setTextColor(toolbarColor(label))
+        view.setBackground(keyBackground(toolbarColor(label)))
+        view.setPadding(dp(10), dp(6), dp(10), dp(6))
+        view.minHeight = dp(36)
+    }
+
+    private fun addDivider(parent: LinearLayout) {
+        val divider = View(context).apply {
+            setBackgroundColor(Color.parseColor("#3F3F46"))
+        }
+        val dp = resources.displayMetrics.density
+        parent.addView(
+            divider,
+            LinearLayout.LayoutParams(dp(1), dp(22)).apply {
+                marginStart = dp(5)
+                marginEnd = dp(5)
+            }
+        )
+    }
+
+    private fun toolbarColor(label: String): Int = when {
+        label == "Layouts ▾" || label == "Terminal ▾" || label == "Copilot" ->
+            Color.parseColor("#F8FAFC")
+        label == "Ctrl" || label == "Alt" || label == "Esc" || label == "Tab" ->
+            Color.parseColor("#38BDF8")
+        label.startsWith("Arrow") || label in listOf("←", "↑", "↓", "→") ->
+            Color.parseColor("#2DD4BF")
+        else -> Color.parseColor("#C084FC")
+    }
+
+    private fun keyTextColor(label: String): Int = when {
+        label == "↵" -> Color.parseColor("#34D399")
+        label == "⌫" -> Color.parseColor("#FB7185")
+        label in listOf("{", "}", "[", "]", "(", ")", ";", "/", "<", ">", "=", ".", "123/Sym", "Sym/123") ->
+            if (label in listOf(";", "/", ".", "123/Sym", "Sym/123")) {
+                Color.parseColor("#FBBF24")
+            } else {
+                Color.parseColor("#C084FC")
+            }
+        label == "⇧" || label == "Shift" || label == "Ctrl" || label == "Alt" || label == "Esc" || label == "Tab" ->
+            Color.parseColor("#38BDF8")
+        label in listOf("←", "↑", "↓", "→") -> Color.parseColor("#2DD4BF")
+        else -> Color.parseColor("#F8FAFC")
+    }
+
+    private fun keyBackground(strokeColor: Int, active: Boolean = false): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(if (active) Color.parseColor("#12334A") else Color.parseColor("#18181B"))
+            cornerRadius = dp(6).toFloat()
+            setStroke(dp(if (active) 1.5f else 1f), strokeColor)
+        }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun semanticStroke(label: String): Int = keyTextColor(label)
+
+    private fun setKeyBackground(view: TextView, label: String, active: Boolean = false) {
+        view.background = keyBackground(semanticStroke(label), active)
     }
 
     private fun addCharacterKey(parent: LinearLayout, rawKey: String) {
@@ -320,18 +380,18 @@ open class CodingKeyboardView @JvmOverloads constructor(
         when (state) {
             ModifierState.OFF -> {
                 view.text = baseLabel
-                view.setBackgroundResource(R.drawable.bg_key_cap)
-                view.setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+                setKeyBackground(view, baseLabel)
+                view.setTextColor(keyTextColor(baseLabel))
             }
             ModifierState.ARMED -> {
                 view.text = baseLabel
-                view.setBackgroundResource(R.drawable.bg_key_cap_active)
-                view.setTextColor(ContextCompat.getColor(context, R.color.oled_black))
+                setKeyBackground(view, baseLabel, active = true)
+                view.setTextColor(Color.parseColor("#38BDF8"))
             }
             ModifierState.LOCKED -> {
                 view.text = "$baseLabel*"
-                view.setBackgroundResource(R.drawable.bg_key_cap_active)
-                view.setTextColor(ContextCompat.getColor(context, R.color.oled_black))
+                setKeyBackground(view, baseLabel, active = true)
+                view.setTextColor(Color.parseColor("#38BDF8"))
             }
         }
     }
@@ -352,16 +412,13 @@ open class CodingKeyboardView @JvmOverloads constructor(
             textSize = if (compact) 11f else 12f
             typeface = Typeface.MONOSPACE
             setTextColor(
-                ContextCompat.getColor(
-                    context,
-                    if (accentText) R.color.accent_primary else R.color.text_primary
-                )
+                if (accentText) Color.parseColor("#38BDF8") else keyTextColor(label)
             )
-            setBackgroundResource(R.drawable.bg_key_cap)
+            background = keyBackground(keyTextColor(label))
             minWidth = if (weight > 0f) 0 else ((if (wide) 92 else if (compact) 29 else 40) * dp).toInt()
             minHeight = (36 * dp).toInt()
             gravity = android.view.Gravity.CENTER
-            setPadding((if (compact) 2 else 10) * dp.toInt(), (5 * dp).toInt(), (if (compact) 2 else 10) * dp.toInt(), (5 * dp).toInt())
+            setPadding((if (compact) 3 else 10) * dp.toInt(), (5 * dp).toInt(), (if (compact) 3 else 10) * dp.toInt(), (5 * dp).toInt())
             isClickable = true
             isFocusable = false
             setOnClickListener {
@@ -382,7 +439,8 @@ open class CodingKeyboardView @JvmOverloads constructor(
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply {
             this.weight = weight
-            marginEnd = ((if (compact) 1 else 6) * dp).toInt()
+            marginEnd = (3 * dp).toInt()
+            bottomMargin = (3 * dp).toInt()
         }
         parent.addView(tv, lp)
         return tv

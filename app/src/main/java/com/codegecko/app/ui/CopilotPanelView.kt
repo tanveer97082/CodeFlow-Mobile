@@ -51,6 +51,15 @@ class CopilotPanelView @JvmOverloads constructor(
         activeFileLabel.text = if (fileName.isBlank()) "Workspace · Copilot Agent" else "Workspace · $fileName"
     }
 
+    fun focusPrompt() {
+        promptInput.requestFocus()
+        promptInput.post {
+            val inputMethodManager =
+                context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            inputMethodManager.showSoftInput(promptInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
     fun recordActivity(title: String, detail: String) {
         addActivity(title, detail)
     }

@@ -1,7 +1,9 @@
 package com.codegecko.app.auth
 
 import android.app.Activity
+import android.accounts.AccountManager
 import android.content.Context
+import android.content.Intent
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
@@ -26,6 +28,22 @@ class GoogleIdManager(context: Context) {
     )
 
     private val credentialManager = CredentialManager.create(context)
+
+    fun createPhoneAccountPickerIntent(): Intent =
+        AccountManager.newChooseAccountIntent(
+            null,
+            null,
+            arrayOf("com.google"),
+            null,
+            null,
+            null,
+            null
+        )
+
+    fun emailFromAccountPickerResult(data: Intent?): String? =
+        data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && android.util.Patterns.EMAIL_ADDRESS.matcher(it).matches() }
 
     /**
      * Launches Android's native Credential Manager Google ID bottom sheet displaying

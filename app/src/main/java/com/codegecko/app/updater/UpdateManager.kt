@@ -104,8 +104,7 @@ class UpdateManager(private val context: Context) {
                 }
 
                 if (apkUrl.isEmpty()) {
-                    _state.value = UpdateState.UpToDate(silent)
-                    return@use
+                    error("Latest GitHub release does not contain an APK asset.")
                 }
 
                 if (isNewerVersion(remoteTag = tagName, currentVersion = BuildConfig.VERSION_NAME)) {
@@ -144,43 +143,68 @@ class UpdateManager(private val context: Context) {
                 val totalBytes = body.contentLength().takeIf { it > 0L } ?: release.assetSizeBytes
                 val downloadDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
                     ?: File(context.cacheDir, "updates").apply { mkdirs() }
-                val targetFile = File(downloadDir, release.apkFileName)
+                if (!downloadDir.exists() && !downloadDir.mkdirs()) {
+                    error("Could not create APK download directory.")
+                }
+                val targetFile = File(downloadDir, File(release.apkFileName).name)
+                val temporaryFile = File(downloadDir, "${targetFile.name}.part")
 
-                body.byteStream().use { input ->
-                    FileOutputStream(targetFile).use { output ->
-                        val buffer = ByteArray(16 * 1024)
-                        var downloaded = 0L
-                        var lastPercent = -1
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            output.write(buffer, 0, read)
-                            downloaded += read
-                            if (totalBytes > 0L) {
-                                val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
-                                if (pct != lastPercent) {
-                                    lastPercent = pct
-                                    _state.value = UpdateState.Downloading(pct)
+                try {
+                    body.byteStream().use { input ->
+                        FileOutputStream(temporaryFile).use { output ->
+                            val buffer = ByteArray(16 * 1024)
+                            var downloaded = 0L
+                            var lastPercent = -1
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                output.write(buffer, 0, read)
+                                downloaded += read
+                                if (totalBytes > 0L) {
+                                    val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                                    if (pct != lastPercent) {
+                                        lastPercent = pct
+                                        _state.value = UpdateState.Downloading(pct)
+                                    }
                                 }
                             }
+                            output.flush()
+                            if (totalBytes > 0L && downloaded != totalBytes) {
+                                error("APK download was incomplete ($downloaded of $totalBytes bytes).")
+                            }
                         }
-                        output.flush()
                     }
+                    if (targetFile.exists() && !targetFile.delete()) {
+                        error("Could not replace the previous downloaded APK.")
+                    }
+                    if (!temporaryFile.renameTo(targetFile)) {
+                        error("Could not finalize the downloaded APK.")
+                    }
+                    _state.value = UpdateState.Downloading(100)
+                    _state.value = UpdateState.ReadyToInstall(targetFile)
+                } finally {
+                    if (temporaryFile.exists()) temporaryFile.delete()
                 }
-                _state.value = UpdateState.ReadyToInstall(targetFile)
             }
         }.onFailure { err ->
             _state.value = UpdateState.Error(err.localizedMessage ?: "Download failed", silent = false)
         }
     }
 
+    fun canInstallPackages(hostContext: Context): Boolean =
+        hostContext.packageManager.canRequestPackageInstalls()
+
+    fun requestInstallPermission(hostContext: Context) {
+        val permIntent = Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:${hostContext.packageName}")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        hostContext.startActivity(permIntent)
+    }
+
     fun installApk(hostContext: Context, apkFile: File) {
-        if (!hostContext.packageManager.canRequestPackageInstalls()) {
-            val permIntent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${hostContext.packageName}")
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            hostContext.startActivity(permIntent)
+        if (!canInstallPackages(hostContext)) {
+            requestInstallPermission(hostContext)
             return
         }
 
@@ -201,6 +225,7 @@ class UpdateManager(private val context: Context) {
     internal fun isNewerVersion(remoteTag: String, currentVersion: String): Boolean {
         val remoteParts = parseSemVer(remoteTag)
         val currentParts = parseSemVer(currentVersion)
+        if (remoteParts.isEmpty() || currentParts.isEmpty()) return false
         val maxLen = maxOf(remoteParts.size, currentParts.size)
         for (i in 0 until maxLen) {
             val r = remoteParts.getOrElse(i) { 0 }
@@ -211,11 +236,16 @@ class UpdateManager(private val context: Context) {
     }
 
     private fun parseSemVer(raw: String): List<Int> {
-        return raw.trim()
+        val version = raw.trim()
             .removePrefix("v")
             .removePrefix("V")
+            .removeSuffix("-debug")
             .substringBefore("-")
-            .split(".")
-            .map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        if (version.isEmpty()) return emptyList()
+        val components = version.split(".")
+        if (components.any { it.isEmpty() || it.any { character -> !character.isDigit() } }) {
+            return emptyList()
+        }
+        return components.map { it.toIntOrNull() ?: return emptyList() }
     }
 }

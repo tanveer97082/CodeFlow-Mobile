@@ -11,6 +11,8 @@ val googleWebClientId = providers.gradleProperty("googleWebClientId")
     .orElse(providers.environmentVariable("GOOGLE_WEB_CLIENT_ID"))
     .orElse("")
     .get()
+val appVersionName = providers.gradleProperty("appVersionName").orElse("1.0.0").get()
+val appVersionCode = providers.gradleProperty("appVersionCode").map { it.toInt() }.orElse(1).get()
 
 android {
     namespace = "com.codegecko.app"
@@ -20,15 +22,15 @@ android {
         applicationId = "com.codegecko.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         buildConfigField("String", "GITHUB_OWNER", "\"$githubOwner\"")
         buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
 
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            abiFilters += listOf("arm64-v8a")
         }
     }
 

@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@color/oled_black"
+    android:background="@color/keyboard_base"
     android:orientation="vertical"
     android:paddingBottom="3dp">
 
@@ -22,8 +22,8 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:clipToPadding="false"
-            android:paddingHorizontal="4dp"
-            android:paddingTop="4dp"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="6dp"
             android:scrollbars="none">
 
             <LinearLayout

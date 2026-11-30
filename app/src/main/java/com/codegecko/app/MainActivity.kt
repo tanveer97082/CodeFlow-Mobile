@@ -1,6 +1,8 @@
 package com.codegecko.app
 
 import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.Context
 import android.content.pm.PackageManager
@@ -45,6 +47,7 @@ import com.codegecko.app.ui.WorkspaceDrawerView
 import com.codegecko.app.updater.UpdateManager
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
@@ -57,8 +60,12 @@ class MainActivity : AppCompatActivity() {
 
     private var topChromeVisible: Boolean = true
     private var currentUiScalePercent: Int = 80
+    private var systemKeyboardMode: Boolean = false
+    private var keyboardHidden: Boolean = false
     private var pendingFileCallback: ((List<Uri>) -> Unit)? = null
     private var pendingIntentResultCallback: ((Int, Intent?) -> Unit)? = null
+    private var pendingApkInstall: File? = null
+    private var awaitingInstallPermission = false
     private var updateDialog: AlertDialog? = null
 
     private val filePickerLauncher = registerForActivityResult(
@@ -66,6 +73,17 @@ class MainActivity : AppCompatActivity() {
     ) { uris ->
         pendingFileCallback?.invoke(uris ?: emptyList())
         pendingFileCallback = null
+    }
+
+    private val googleAccountPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val email = credentialAuthManager.emailFromAccountPickerResult(result.data)
+        if (result.resultCode == Activity.RESULT_OK && email != null) {
+            onGoogleAccountPicked(email)
+        } else if (result.resultCode == Activity.RESULT_OK) {
+            Toast.makeText(this, "No Google email was returned by the account picker.", Toast.LENGTH_LONG).show()
+        }
     }
 
     // Handles GeckoRuntime.ActivityDelegate intents for FIDO2 / WebAuthn Passkeys
@@ -110,12 +128,18 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         binding.tvCurrentUrl.text = url.removePrefix("https://")
                         val linkedEmail = profileManager.state.value.activeProfile.linkedGoogleEmail
-                        if (!linkedEmail.isNullOrBlank() &&
-                            (url.contains("github.com/login") || url.contains("accounts.google.com"))
-                        ) {
-                            geckoManager.activeSession?.let { session ->
-                                jsInjector.autofillLoginEmail(session, linkedEmail)
-                            }
+                        if (isAuthenticationUrl(url)) {
+                            setKeyboardMode(useSystemKeyboard = true)
+                            Handler(Looper.getMainLooper()).postDelayed({
+                                geckoManager.activeSession?.let { session ->
+                                    jsInjector.focusLoginInput(session)
+                                    if (!linkedEmail.isNullOrBlank()) {
+                                        jsInjector.autofillLoginEmail(session, linkedEmail)
+                                    }
+                                }
+                            }, 600)
+                        } else if (!binding.copilotPanel.isVisible) {
+                            setKeyboardMode(useSystemKeyboard = false)
                         }
                     }
                 }
@@ -176,6 +200,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        val apkFile = pendingApkInstall ?: return
+        if (updateManager.canInstallPackages(this)) {
+            pendingApkInstall = null
+            awaitingInstallPermission = false
+            updateManager.installApk(this, apkFile)
+        } else if (awaitingInstallPermission) {
+            awaitingInstallPermission = false
+            Toast.makeText(
+                this,
+                "Allow CodeGecko to install unknown apps to continue the update.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
     /**
      * Enforces true edge-to-edge Immersive Sticky Fullscreen Mode:
      * hides status bar (time, battery, network) and navigation bar, and extends into display cutouts
@@ -200,7 +241,16 @@ class MainActivity : AppCompatActivity() {
     private fun setupWindowInsetsForIme() {
         ViewCompat.setOnApplyWindowInsetsListener(binding.rootContent) { view, insets ->
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            view.setPadding(0, 0, 0, ime.bottom)
+            if (!systemKeyboardMode && insets.isVisible(WindowInsetsCompat.Type.ime())) {
+                if (currentFocus is EditText) {
+                    setKeyboardMode(useSystemKeyboard = true)
+                } else {
+                    val inputMethodManager =
+                        getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                    inputMethodManager.hideSoftInputFromWindow(binding.geckoView.windowToken, 0)
+                }
+            }
+            view.setPadding(0, 0, 0, if (systemKeyboardMode) ime.bottom else 0)
             insets
         }
     }
@@ -230,7 +280,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnShowKeyboard.setOnClickListener {
-            setKeyboardMode(useSystemKeyboard = false)
+            if (keyboardHidden) {
+                setKeyboardMode(systemKeyboardMode)
+            } else {
+                setKeyboardMode(useSystemKeyboard = false)
+            }
+        }
+
+        binding.btnHideActiveKeyboard.setOnClickListener {
+            hideKeyboard()
         }
 
         binding.codingToolbar.setListener(object : CodingKeyboardView.ToolbarListener {
@@ -286,16 +344,19 @@ class MainActivity : AppCompatActivity() {
                 Handler(Looper.getMainLooper()).postDelayed({
                     jsInjector.sendCopilotPrompt(session, prompt)
                 }, 450)
+                setKeyboardMode(useSystemKeyboard = false)
             }
 
             override fun onKeepChanges() {
                 binding.copilotPanel.isVisible = false
                 geckoManager.activeSession?.let { jsInjector.performCopilotReviewAction(it, "keep") }
+                setKeyboardMode(useSystemKeyboard = false)
             }
 
             override fun onUndoChanges() {
                 binding.copilotPanel.isVisible = false
                 geckoManager.activeSession?.let { jsInjector.performCopilotReviewAction(it, "undo") }
+                setKeyboardMode(useSystemKeyboard = false)
             }
         })
 
@@ -326,42 +387,68 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setKeyboardMode(useSystemKeyboard: Boolean) {
+        systemKeyboardMode = useSystemKeyboard
+        keyboardHidden = false
         val wasVisible = binding.codingToolbar.isVisible
-        binding.btnShowKeyboard.isVisible = false
-        binding.codingToolbar.isVisible = true
         binding.codingToolbar.setKeyboardMode(useSystemKeyboard)
-        if (!wasVisible) {
+        binding.codingToolbar.isVisible = !useSystemKeyboard
+        binding.btnShowKeyboard.isVisible = useSystemKeyboard
+        binding.btnShowKeyboard.text = "⌨ Code"
+        binding.btnHideActiveKeyboard.isVisible = useSystemKeyboard
+        if (!useSystemKeyboard && !wasVisible) {
             binding.codingToolbar.alpha = 0f
             binding.codingToolbar.animate().alpha(1f).setDuration(160).start()
         }
         val inputMethodManager = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         if (useSystemKeyboard) {
-            (currentFocus ?: binding.geckoView).post {
-                inputMethodManager.showSoftInput(currentFocus ?: binding.geckoView, InputMethodManager.SHOW_IMPLICIT)
+            val target = if (binding.copilotPanel.isVisible && binding.copilotPanel.hasFocus()) {
+                currentFocus ?: binding.copilotPanel
+            } else {
+                binding.geckoView
+            }
+            target.post {
+                inputMethodManager.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
             }
         } else {
-            inputMethodManager.hideSoftInputFromWindow(binding.geckoView.windowToken, 0)
+            inputMethodManager.hideSoftInputFromWindow(
+                (currentFocus ?: binding.geckoView).windowToken,
+                InputMethodManager.HIDE_NOT_ALWAYS
+            )
         }
     }
 
     private fun hideKeyboard() {
+        keyboardHidden = true
         val inputMethodManager = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        inputMethodManager.hideSoftInputFromWindow(binding.geckoView.windowToken, 0)
+        inputMethodManager.hideSoftInputFromWindow(
+            (currentFocus ?: binding.geckoView).windowToken,
+            InputMethodManager.HIDE_NOT_ALWAYS
+        )
         binding.codingToolbar.animate().alpha(0f).setDuration(160).withEndAction {
             binding.codingToolbar.isVisible = false
             binding.codingToolbar.alpha = 1f
             binding.btnShowKeyboard.alpha = 0f
             binding.btnShowKeyboard.isVisible = true
+            binding.btnShowKeyboard.text = "⌃"
+            binding.btnHideActiveKeyboard.isVisible = false
             binding.btnShowKeyboard.animate().alpha(1f).setDuration(160).start()
         }.start()
     }
+
+    private fun isAuthenticationUrl(url: String): Boolean =
+        url.contains("accounts.google.com", ignoreCase = true) ||
+            url.contains("github.com/login", ignoreCase = true)
 
     private fun handleToolbarAction(action: String) {
         when (action) {
             "copilot-toggle" -> {
                 val opening = !binding.copilotPanel.isVisible
                 binding.copilotPanel.isVisible = opening
-                if (opening) binding.copilotPanel.setActiveFile(binding.tvCurrentUrl.text.toString())
+                if (opening) {
+                    binding.copilotPanel.setActiveFile(binding.tvCurrentUrl.text.toString())
+                    setKeyboardMode(useSystemKeyboard = true)
+                    binding.copilotPanel.focusPrompt()
+                }
                 geckoManager.activeSession?.let { session ->
                     jsInjector.sendKeyEvent(
                         session,
@@ -736,23 +823,45 @@ class MainActivity : AppCompatActivity() {
             info.addView(title)
             info.addView(subtitle)
 
-            val btnRename = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
-                text = "Rename"
-                textSize = 10f
-                setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+            val btnRename = MaterialButton(
+                this,
+                null,
+                com.google.android.material.R.attr.borderlessButtonStyle
+            ).apply {
+                setIconResource(R.drawable.ic_edit)
+                iconTint = android.content.res.ColorStateList.valueOf(
+                    ContextCompat.getColor(context, R.color.text_secondary)
+                )
+                iconSize = (16 * resources.displayMetrics.density).toInt()
+                iconPadding = 0
+                contentDescription = "Rename ${profile.name}"
                 minWidth = 0
                 minimumWidth = 0
-                setPadding(6, 0, 6, 0)
+                setPadding(8, 0, 8, 0)
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+                    marginStart = dp(4)
+                }
                 setOnClickListener { showRenameProfileDialog(profile) }
             }
 
-            val btnDelete = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
-                text = "Del"
-                textSize = 10f
-                setTextColor(ContextCompat.getColor(context, R.color.accent_danger))
+            val btnDelete = MaterialButton(
+                this,
+                null,
+                com.google.android.material.R.attr.borderlessButtonStyle
+            ).apply {
+                setIconResource(R.drawable.ic_delete)
+                iconTint = android.content.res.ColorStateList.valueOf(
+                    ContextCompat.getColor(context, R.color.accent_danger)
+                )
+                iconSize = (16 * resources.displayMetrics.density).toInt()
+                iconPadding = 0
+                contentDescription = "Delete ${profile.name}"
                 minWidth = 0
                 minimumWidth = 0
-                setPadding(6, 0, 6, 0)
+                setPadding(8, 0, 8, 0)
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply {
+                    marginStart = dp(4)
+                }
                 isEnabled = profiles.size > 1
                 alpha = if (profiles.size > 1) 1f else 0.35f
                 setOnClickListener { confirmDeleteProfile(profile) }
@@ -777,40 +886,43 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchGoogleIdPicker() {
-        lifecycleScope.launch {
-            credentialAuthManager.pickGoogleAccount(this@MainActivity, explicitSignInButton = true)
-                .onSuccess { account ->
-                    val label = account.displayName?.takeIf { it.isNotBlank() }
-                        ?: account.email.substringBefore("@")
-                    val existing = profileManager.state.value.profiles.firstOrNull {
-                        it.linkedGoogleEmail.equals(account.email, ignoreCase = true)
+        try {
+            googleAccountPickerLauncher.launch(credentialAuthManager.createPhoneAccountPickerIntent())
+        } catch (_: ActivityNotFoundException) {
+            lifecycleScope.launch {
+                credentialAuthManager.pickGoogleAccount(this@MainActivity)
+                    .onSuccess { onGoogleAccountPicked(it.email) }
+                    .onFailure { error ->
+                        Toast.makeText(
+                            this@MainActivity,
+                            error.localizedMessage ?: "Google account selection failed.",
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
-                    if (existing != null) {
-                        profileManager.switchProfile(existing.id)
-                    } else {
-                        profileManager.addProfile(
-                            name = label,
-                            linkedGoogleEmail = account.email,
-                            startUrl = "https://github.com/login"
-                        )
-                    }
-                    geckoManager.activeSession?.let { session ->
-                        jsInjector.autofillLoginEmail(session, account.email)
-                    }
-                    Toast.makeText(
-                        this@MainActivity,
-                        "Google ID selected: ${account.email}",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-                .onFailure { error ->
-                    Toast.makeText(
-                        this@MainActivity,
-                        error.localizedMessage ?: "Google ID picker canceled",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
+            }
         }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun onGoogleAccountPicked(email: String) {
+        val label = email.substringBefore("@").ifBlank { email }
+        val existing = profileManager.state.value.profiles.firstOrNull {
+            it.linkedGoogleEmail.equals(email, ignoreCase = true)
+        }
+        if (existing != null) {
+            profileManager.switchProfile(existing.id)
+        } else {
+            profileManager.addProfile(
+                name = label,
+                linkedGoogleEmail = email,
+                startUrl = "https://github.com/login"
+            )
+        }
+        Handler(Looper.getMainLooper()).postDelayed({
+            geckoManager.loadUrlInActiveSession("https://github.com/login")
+        }, 700)
+        Toast.makeText(this, "Google ID selected: $email", Toast.LENGTH_SHORT).show()
     }
 
     private fun showAddProfileDialog() {
@@ -880,7 +992,14 @@ class MainActivity : AppCompatActivity() {
             }
             is UpdateManager.UpdateState.ReadyToInstall -> {
                 updateDialog?.dismiss()
-                updateManager.installApk(this, state.apkFile)
+                pendingApkInstall = state.apkFile
+                if (updateManager.canInstallPackages(this)) {
+                    pendingApkInstall = null
+                    updateManager.installApk(this, state.apkFile)
+                } else {
+                    awaitingInstallPermission = true
+                    updateManager.requestInstallPermission(this)
+                }
             }
             is UpdateManager.UpdateState.UpToDate -> {
                 if (!state.silent) {
@@ -908,7 +1027,7 @@ class MainActivity : AppCompatActivity() {
 
         val dialog = MaterialAlertDialogBuilder(this)
             .setView(view)
-            .setPositiveButton("Download & Install", null)
+            .setPositiveButton("Update Now", null)
             .setNegativeButton("Later") { d, _ ->
                 updateManager.resetState()
                 d.dismiss()

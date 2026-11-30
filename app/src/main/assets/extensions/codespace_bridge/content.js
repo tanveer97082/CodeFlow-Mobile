@@ -350,7 +350,7 @@
     if (layoutRestorePending) restoreWorkspaceLayout();
   }
 
-  function autofillEmailInput(email) {
+  function autofillEmailInput(email, attempt = 0) {
     if (typeof email !== "string" || email.trim().length === 0) return;
     const selectors = [
       "#login_field",
@@ -367,8 +367,23 @@
         target = candidate;
         break;
       }
+
+      function focusLoginInput(attempt = 0) {
+        const target = document.querySelector(
+          "#login_field, #identifierId, input[name='login'], input[type='email'], input[autocomplete='username'], input[autocomplete='email']"
+        );
+        if (!target || target.offsetParent === null) {
+          if (attempt < 20) setTimeout(() => focusLoginInput(attempt + 1), 300);
+          return;
+        }
+        target.focus();
+        reportInputContext(target);
+      }
     }
-    if (!target) return;
+    if (!target) {
+      if (attempt < 20) setTimeout(() => autofillEmailInput(email, attempt + 1), 300);
+      return;
+    }
     target.focus();
     const nativeSetter = Object.getOwnPropertyDescriptor(
       window.HTMLInputElement.prototype,
@@ -432,6 +447,9 @@
       }
       case "AUTOFILL_EMAIL":
         autofillEmailInput(msg.email || "");
+        break;
+      case "FOCUS_LOGIN_INPUT":
+        focusLoginInput();
         break;
       case "SET_UI_SCALE":
         applyUiScale(msg.scalePercent || 80);

@@ -298,6 +298,7 @@ class GeckoManager(
                 hasUserGesture: Boolean
             ) {
                 if (session === activeSession && !url.isNullOrBlank()) {
+                    session.settings.viewportMode = viewportModeForUrl(url)
                     callbacks.onLocationChanged(url)
                 }
             }
@@ -341,6 +342,19 @@ class GeckoManager(
                 }
                 return GeckoResult.fromValue(popupSession)
             }
+        }
+    }
+
+    private fun viewportModeForUrl(url: String): Int {
+        val uri = Uri.parse(url)
+        val host = uri.host.orEmpty().lowercase()
+        val path = uri.path.orEmpty().lowercase()
+        val isLoginPage = host == "accounts.google.com" ||
+            (host == "github.com" && path.startsWith("/login"))
+        return if (isLoginPage) {
+            GeckoSessionSettings.VIEWPORT_MODE_MOBILE
+        } else {
+            GeckoSessionSettings.VIEWPORT_MODE_DESKTOP
         }
     }
 

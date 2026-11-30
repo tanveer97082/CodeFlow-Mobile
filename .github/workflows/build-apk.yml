@@ -4,7 +4,12 @@ on:
   push:
     branches:
       - main
+    tags:
+      - "v*"
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -38,15 +43,50 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Determine release version
+        id: release-meta
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" == v* ]]; then
+            release_tag="$GITHUB_REF_NAME"
+            version_name="${release_tag#v}"
+          else
+            version_name="1.0.${GITHUB_RUN_NUMBER}"
+            release_tag="v${version_name}"
+          fi
+          safe_tag="${release_tag//\//-}"
+          echo "release_tag=$release_tag" >> "$GITHUB_OUTPUT"
+          echo "safe_tag=$safe_tag" >> "$GITHUB_OUTPUT"
+          echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
+
       - name: Assemble debug APK
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: ./gradlew assembleDebug
+          APP_VERSION_NAME: ${{ steps.release-meta.outputs.version_name }}
+          APP_VERSION_CODE: ${{ github.run_number }}
+          RELEASE_TAG_SAFE: ${{ steps.release-meta.outputs.safe_tag }}
+        run: |
+          ./gradlew assembleDebug \
+            -PappVersionName="$APP_VERSION_NAME" \
+            -PappVersionCode="$APP_VERSION_CODE"
+          cp app/build/outputs/apk/debug/app-debug.apk \
+            "CodeFlow-Mobile-${RELEASE_TAG_SAFE}.apk"
+
+      - name: Publish APK GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release-meta.outputs.release_tag }}
+          name: CodeFlow Mobile ${{ steps.release-meta.outputs.release_tag }}
+          generate_release_notes: true
+          make_latest: true
+          files: CodeFlow-Mobile-*.apk
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: codegecko-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            CodeFlow-Mobile-*.apk
           if-no-files-found: error
           retention-days: 30

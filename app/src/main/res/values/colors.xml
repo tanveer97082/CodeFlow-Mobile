@@ -11,4 +11,12 @@
     <color name="accent_primary">#007ACC</color>
     <color name="accent_active">#007ACC</color>
     <color name="accent_danger">#8E8E93</color>
+    <color name="keyboard_base">#0D0D0F</color>
+    <color name="keyboard_key">#18181B</color>
+    <color name="keyboard_cyan">#38BDF8</color>
+    <color name="keyboard_purple">#C084FC</color>
+    <color name="keyboard_amber">#FBBF24</color>
+    <color name="keyboard_teal">#2DD4BF</color>
+    <color name="keyboard_green">#34D399</color>
+    <color name="keyboard_rose">#FB7185</color>
 </resources>
