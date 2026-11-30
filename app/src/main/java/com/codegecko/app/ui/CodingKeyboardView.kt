@@ -131,10 +131,10 @@ open class CodingKeyboardView @JvmOverloads constructor(
         }
 
         binding.rowTop.removeAllViews()
-        "qwertyuiop".forEach { addCharacterKey(binding.rowTop, it) }
+        "qwertyuiop".forEach { addCharacterKey(binding.rowTop, it.toString()) }
 
         binding.rowMiddle.removeAllViews()
-        "asdfghjkl".forEach { addCharacterKey(binding.rowMiddle, it) }
+        "asdfghjkl".forEach { addCharacterKey(binding.rowMiddle, it.toString()) }
         addKeyCap(binding.rowMiddle, "↵", compact = true, weight = 1f) {
             dispatchWithModifiers("Enter", "Enter", 13)
         }
@@ -144,7 +144,7 @@ open class CodingKeyboardView @JvmOverloads constructor(
             shiftState = toggleModifier("shift", shiftState)
             refreshModifierVisuals()
         }
-        "zxcvbnm".forEach { addCharacterKey(binding.rowCode, it) }
+        "zxcvbnm".forEach { addCharacterKey(binding.rowCode, it.toString()) }
         listOf("{", "}", ";").forEach { addCharacterKey(binding.rowCode, it) }
 
         binding.rowBottom.removeAllViews()

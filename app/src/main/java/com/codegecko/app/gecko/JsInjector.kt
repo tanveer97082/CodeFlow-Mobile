@@ -38,6 +38,8 @@ class JsInjector(private val context: Context) {
 
     private var installedExtension: WebExtension? = null
     @Volatile
+    private var currentUiScalePercent: Int = 80
+    @Volatile
     private var inputContextListener: ((String) -> Unit)? = null
     @Volatile
     private var copilotBridgeResultListener: ((String, Boolean, String) -> Unit)? = null

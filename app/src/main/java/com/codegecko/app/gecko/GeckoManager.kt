@@ -252,32 +252,33 @@ class GeckoManager(
      */
     private fun createAutofillDelegate(): Autofill.Delegate {
         return object : Autofill.Delegate {
-            override fun onAutofill(
+            override fun onNodeFocus(
                 session: GeckoSession,
-                notification: Int,
-                virtualId: Int
+                focused: Autofill.Node,
+                data: Autofill.NodeData
             ) {
                 val manager = autofillManager ?: return
-                val afSession = session.autofillSession
-                activity.runOnUiThread {
-                    when (notification) {
-                        Autofill.Notify.SESSION_STARTED -> {
-                            manager.notifyViewEntered(geckoView, virtualId, afSession.defaultDimensions)
-                        }
-                        Autofill.Notify.NODE_FOCUSED -> {
-                            manager.notifyViewEntered(geckoView, virtualId, afSession.defaultDimensions)
-                        }
-                        Autofill.Notify.NODE_BLURRED -> {
-                            manager.notifyViewExited(geckoView, virtualId)
-                        }
-                        Autofill.Notify.SESSION_COMMITTED -> {
-                            manager.commit()
-                        }
-                        Autofill.Notify.SESSION_CANCELED -> {
-                            manager.cancel()
-                        }
-                    }
-                }
+                manager.notifyViewEntered(geckoView, data.id, focused.screenRect)
+            }
+
+            override fun onNodeBlur(
+                session: GeckoSession,
+                prev: Autofill.Node,
+                data: Autofill.NodeData
+            ) {
+                autofillManager?.notifyViewExited(geckoView, data.id)
+            }
+
+            override fun onSessionCommit(
+                session: GeckoSession,
+                node: Autofill.Node,
+                data: Autofill.NodeData
+            ) {
+                autofillManager?.commit()
+            }
+
+            override fun onSessionCancel(session: GeckoSession) {
+                autofillManager?.cancel()
             }
         }
     }
